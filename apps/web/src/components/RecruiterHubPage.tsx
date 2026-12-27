@@ -4,24 +4,20 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  BriefcaseBusiness,
-  Building2,
-  Calendar,
   CheckCircle2,
   Download,
   ExternalLink,
-  LayoutDashboard,
-  Mail,
+  Home,
   MessageSquareText,
-  Phone,
-  PlusCircle,
+  MoreHorizontal,
+  PlusSquare,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
   Trophy,
-  Users,
+  UserCheck,
 } from "lucide-react";
 import {
   API_V1,
@@ -166,6 +162,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyStage, setReplyStage] = useState("shortlisted");
   const [replyMessage, setReplyMessage] = useState("");
+  const [openActionId, setOpenActionId] = useState<string | null>(null);
+  const [expandedApplicantId, setExpandedApplicantId] = useState<string | null>(null);
 
   // Interview scheduling state
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
@@ -339,6 +337,26 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
     }
   }
 
+  async function quickUpdateStage(applicationId: string, status: "shortlisted" | "rejected") {
+    setOpenActionId(null);
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/recruiter/applications/${applicationId}/stage`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, note: null }),
+      });
+      setNotice(
+        status === "shortlisted"
+          ? "Candidate accepted/shortlisted and notified by email."
+          : "Candidate status updated to Not Selected."
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update application stage.");
+    }
+  }
+
   async function sendApplicantReply(applicationId: string) {
     setError("");
     setNotice("");
@@ -505,15 +523,15 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   if (!user) {
     return (
       <div className="mx-auto max-w-xl px-4 py-14 text-center">
-        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8">
-          <Building2 className="mx-auto h-10 w-10 text-[#075BCC]" />
-          <h1 className="mt-3 text-2xl font-extrabold text-[#061A48]">Recruiter Hub</h1>
-          <p className="mt-1 text-sm text-[#5A6B8C]">
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-8">
+          <UserCheck className="mx-auto h-10 w-10 text-[#0A65CC]" />
+          <h1 className="mt-3 text-2xl font-bold text-[#18191C]">Recruiter Hub</h1>
+          <p className="mt-1 text-sm text-[#5E6670]">
             Sign in with your professional company email to post jobs, review applicants, and reply.
           </p>
           <Link
             href="/recruiter/login?next=/recruiter"
-            className="mastry-ribbon-gradient mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-bold text-white"
+            className="mt-5 inline-block rounded-[4px] bg-[#0A65CC] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#0852A6]"
           >
             Sign in as Recruiter
           </Link>
@@ -525,13 +543,13 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   if (!isRecruiterAccount(user) && !isAdminAccount(user)) {
     return (
       <div className="mx-auto max-w-xl px-4 py-14 text-center">
-        <div className="rounded-3xl border border-[#DCE6F5] bg-white p-8 space-y-3">
-          <Building2 className="mx-auto h-10 w-10 text-amber-600" />
-          <h1 className="text-xl font-extrabold text-[#061A48]">Recruiter Access Required</h1>
-          <p className="text-sm text-[#5A6B8C]">
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-8 space-y-3">
+          <ShieldAlert className="mx-auto h-10 w-10 text-amber-600" />
+          <h1 className="text-xl font-bold text-[#18191C]">Recruiter Access Required</h1>
+          <p className="text-sm text-[#5E6670]">
             You are signed in with a candidate account ({user.email}). Open your Candidate Hub to browse opportunities and track applications.
           </p>
-          <Link href="/dashboard" className="mastry-ribbon-gradient inline-block rounded-xl px-5 py-2.5 text-sm font-bold text-white">
+          <Link href="/dashboard" className="inline-block rounded-[4px] bg-[#0A65CC] px-6 py-2.5 text-sm font-semibold text-white">
             Go to Candidate Hub
           </Link>
         </div>
@@ -539,151 +557,63 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
     );
   }
 
+  const sidebarItems = [
+    { k: "overview", label: "Manage Jobs", href: "/recruiter", icon: Home },
+    { k: "post-job", label: "Add Job", href: "/recruiter/post-job", icon: PlusSquare },
+    { k: "applicants", label: "View Applications", href: "/recruiter/applicants", icon: UserCheck },
+    { k: "opportunities", label: "Programs & Events", href: "/recruiter/opportunities", icon: Trophy },
+    { k: "screening", label: "AI Talent Screening", href: "/recruiter/screening", icon: Sparkles },
+    { k: "verification", label: "Company Verification", href: "/recruiter/verification", icon: ShieldCheck },
+  ] as const;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        {/* Naukri Employer Zone Left Navigation Rail */}
-        <aside className="w-full shrink-0 space-y-4 lg:sticky lg:top-24 lg:w-64">
-          <div className="rounded-2xl border border-[#E7E7F1] bg-white p-5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#121224] text-base font-extrabold text-[#F6D67B]">
-                {(dash?.organization.name || "C")[0]?.toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-extrabold text-[#121224]">
-                  {dash?.organization.name || "Employer Zone"}
-                </p>
-                <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10px] font-bold uppercase text-[#275DF5]">
-                  {dash?.organization.verification_status === "verified" ? (
-                    <ShieldCheck className="h-3 w-3" />
-                  ) : (
-                    <ShieldAlert className="h-3 w-3 text-amber-600" />
-                  )}
-                  {dash?.organization.verification_status || "Employer"}
-                </span>
-              </div>
-            </div>
+    <div className="min-h-[calc(100vh-72px)] bg-white">
+      <div className="flex flex-col lg:flex-row">
+        {/* Clean Full-Height White Sidebar (matches InsiderJobs reference exactly) */}
+        <aside className="w-full shrink-0 border-b border-[#E5E7EB] bg-white lg:w-60 lg:border-b-0 lg:border-r lg:min-h-[calc(100vh-72px)]">
+          <nav className="flex flex-row overflow-x-auto py-2 lg:flex-col lg:overflow-visible lg:py-5" aria-label="Recruiter navigation">
+            {sidebarItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.k;
+              return (
+                <Link
+                  key={item.k}
+                  href={item.href}
+                  className={`flex shrink-0 items-center gap-3 px-6 py-3 text-[13.5px] transition whitespace-nowrap ${
+                    active
+                      ? "border-b-4 border-[#0A65CC] bg-[#E7F0FA] font-semibold text-[#18191C] lg:border-b-0 lg:border-r-4"
+                      : "border-b-4 border-transparent font-medium text-[#474D6A] hover:bg-[#F5F7FA] hover:text-[#18191C] lg:border-b-0 lg:border-r-4"
+                  }`}
+                >
+                  <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-[#0A65CC]" : "text-[#474D6A]"}`} strokeWidth={1.8} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+
+            <div className="hidden lg:block my-4 mx-6 border-t border-[#E5E7EB]" />
 
             <Link
-              href="/recruiter/post-job"
-              className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-full bg-[#275DF5] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1E4AD4]"
+              href="/ai?agent=hiring-insights&prompt=Summarize%20my%20organization%20hiring%20pipeline%20and%20suggest%20next%20steps"
+              className="hidden lg:flex items-center gap-3 px-6 py-2.5 text-[13px] font-medium text-[#474D6A] hover:bg-[#F5F7FA] hover:text-[#18191C]"
             >
-              <PlusCircle className="h-4 w-4" />
-              Post a New Job
+              <Sparkles className="h-[17px] w-[17px] text-[#0A65CC]" strokeWidth={1.8} />
+              <span>AI Assistant</span>
             </Link>
-
-            <nav className="mt-5 space-y-1 border-t border-[#F0F1F6] pt-4" aria-label="Employer navigation">
-              {(
-                [
-                  { k: "overview", label: "Dashboard", href: "/recruiter", icon: LayoutDashboard },
-                  { k: "opportunities", label: "Programs & Events", href: "/recruiter/opportunities", icon: Trophy },
-                  {
-                    k: "applicants",
-                    label: "Manage Applicants",
-                    href: "/recruiter/applicants",
-                    icon: Users,
-                    badge: applicants.length,
-                  },
-                  {
-                    k: "screening",
-                    label: "AI Talent Screening",
-                    href: "/recruiter/screening",
-                    icon: Sparkles,
-                  },
-                  {
-                    k: "verification",
-                    label: "Company Verification",
-                    href: "/recruiter/verification",
-                    icon: ShieldCheck,
-                  },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.k;
-                return (
-                  <Link
-                    key={item.k}
-                    href={item.href}
-                    className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                      active
-                        ? "bg-[#EEF4FF] font-bold text-[#275DF5]"
-                        : "text-[#474D6A] hover:bg-[#F7F8FA] hover:text-[#121224]"
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Icon className="h-4 w-4" />
-                      {item.label}
-                    </span>
-                    {"badge" in item && typeof item.badge === "number" && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
-                          active ? "bg-[#275DF5] text-white" : "bg-[#F0F1F6] text-[#474D6A]"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
-
-            <div className="mt-4 space-y-1 border-t border-[#F0F1F6] pt-4">
-              <Link
-                href="/ai?agent=hiring-insights&prompt=Summarize%20my%20organization%20hiring%20pipeline%20and%20suggest%20next%20steps"
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#121224] hover:bg-[#FFF8F1]"
-              >
-                <Sparkles className="h-4 w-4 text-[#E0B03C]" />
-                MHAstry AI Assistant
-              </Link>
-              <Link
-                href="/community"
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#474D6A] hover:bg-[#F7F8FA]"
-              >
-                <MessageSquareText className="h-4 w-4" />
-                Community Forum
-              </Link>
-            </div>
-          </div>
-
-          <div className="hidden rounded-2xl border border-[#E7E7F1] bg-gradient-to-br from-[#EEF4FF] to-[#FFF8F1] p-4 lg:block">
-            <p className="text-xs font-extrabold text-[#121224]">AI Talent Screening</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#474D6A]">
-              Rank applicants by ATS score and key criteria with full human oversight.
-            </p>
             <Link
-              href="/recruiter/screening"
-              className="mt-3 inline-flex items-center text-xs font-bold text-[#275DF5] hover:underline"
+              href="/community"
+              className="hidden lg:flex items-center gap-3 px-6 py-2.5 text-[13px] font-medium text-[#474D6A] hover:bg-[#F5F7FA] hover:text-[#18191C]"
             >
-              Open Screening →
+              <MessageSquareText className="h-[17px] w-[17px] text-[#474D6A]" strokeWidth={1.8} />
+              <span>Community</span>
             </Link>
-          </div>
+          </nav>
         </aside>
 
-        {/* Main Employer Workspace Content */}
-        <div className="min-w-0 flex-1 space-y-5">
-          {/* Top Context Header */}
-          <div className="rounded-2xl border border-[#E7E7F1] bg-white p-5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#275DF5]">
-              Employer Zone · {user.email}
-            </p>
-            <h1 className="mt-0.5 text-xl font-extrabold text-[#121224] sm:text-2xl">
-              {tab === "overview"
-                ? dash?.organization.name || "Hiring Dashboard"
-                : tab === "post-job"
-                  ? "Publish Job Requisition"
-                  : tab === "opportunities"
-                    ? "Programs & Events"
-                    : tab === "applicants"
-                      ? "Manage Applicants"
-                      : tab === "screening"
-                        ? "AI Talent Screening"
-                        : "Company Verification"}
-            </h1>
-          </div>
-
+        {/* Main Clean White Workspace Canvas */}
+        <div className="min-w-0 flex-1 bg-white px-5 py-7 sm:px-8 lg:px-10 lg:py-8 space-y-5">
           {dash?.pending_verification && (
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+            <div className="flex items-start gap-3 rounded-[6px] border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
               <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
               <div>
                 <p className="font-bold">Email verification required</p>
@@ -699,306 +629,293 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           )}
 
           {notice && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+            <div className="flex items-center gap-2 rounded-[6px] border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
               <CheckCircle2 className="h-4 w-4 shrink-0" /> {notice}
             </div>
           )}
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+            <div className="rounded-[6px] border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="h-64 animate-pulse rounded-2xl border border-[#E7E7F1] bg-white" />
+            <div className="h-64 animate-pulse rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC]" />
           ) : needsOrgSetup ? (
-            <form onSubmit={registerOrganization} className="space-y-4 rounded-2xl border border-[#E7E7F1] bg-white p-6">
-              <h2 className="text-base font-extrabold text-[#121224]">Register Your Organization</h2>
-              <p className="text-xs text-[#474D6A]">
+            <form onSubmit={registerOrganization} className="max-w-xl space-y-4">
+              <h1 className="text-lg font-bold text-[#18191C]">Register Your Organization</h1>
+              <p className="text-xs text-[#5E6670]">
                 Complete your company profile to begin publishing verified requisitions.
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
                 <input
                   required
                   minLength={2}
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
                   placeholder="Registered company name"
-                  className="rounded-xl border border-[#E7E7F1] bg-[#F7F8FA] px-4 py-2.5 text-sm outline-none focus:border-[#275DF5]"
+                  className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
                 />
                 <input
                   type="url"
                   value={orgWebsite}
                   onChange={(e) => setOrgWebsite(e.target.value)}
                   placeholder="https://yourcompany.com"
-                  className="rounded-xl border border-[#E7E7F1] bg-[#F7F8FA] px-4 py-2.5 text-sm outline-none focus:border-[#275DF5]"
+                  className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
                 />
               </div>
-              <button type="submit" className="rounded-full bg-[#275DF5] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#1E4AD4]">
+              <button type="submit" className="rounded-[4px] bg-[#18191C] px-7 py-2.5 text-xs font-semibold text-white hover:bg-[#0A65CC]">
                 Create Organization
               </button>
             </form>
           ) : tab === "overview" ? (
-            <div className="space-y-5">
-              {/* Clickable Naukri Employer KPI Strip */}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="max-w-5xl space-y-5">
+              {/* Compact Minimal KPI Row */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {[
-                  { label: "Active Jobs", val: dash?.active_jobs ?? 0, href: "/recruiter/post-job", icon: BriefcaseBusiness, tone: "bg-[#EEF4FF] text-[#275DF5]" },
-                  { label: "Live Programs", val: dash?.active_opportunities ?? 0, href: "/recruiter/opportunities", icon: Trophy, tone: "bg-[#FDF6E3] text-[#9A6F00]" },
-                  { label: "Applications", val: dash?.total_applications ?? 0, href: "/recruiter/applicants", icon: Users, tone: "bg-[#F5F0FF] text-[#6B46C1]" },
-                  { label: "Shortlisted", val: dash?.shortlisted ?? 0, href: "/recruiter/applicants", icon: CheckCircle2, tone: "bg-[#EDFBF4] text-[#0E8A55]" },
-                  { label: "Interviews", val: dash?.interviews ?? 0, href: "/recruiter/applicants", icon: Calendar, tone: "bg-[#FFF3E6] text-[#D96B27]" },
-                ].map((kpi) => {
-                  const Icon = kpi.icon;
-                  return (
-                    <Link
-                      key={kpi.label}
-                      href={kpi.href}
-                      className="naukri-card group flex items-center justify-between rounded-2xl p-4"
-                    >
-                      <div>
-                        <p className="text-[11px] font-semibold text-[#474D6A] group-hover:text-[#275DF5]">{kpi.label}</p>
-                        <p className="mt-1 font-mono text-2xl font-extrabold text-[#121224]">{kpi.val}</p>
-                      </div>
-                      <span className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${kpi.tone}`}>
-                        <Icon className="h-5 w-5" />
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-
-              {/* Hiring Pipeline Funnel */}
-              <div className="rounded-2xl border border-[#E7E7F1] bg-white p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-                  <div>
-                    <h2 className="text-sm font-extrabold text-[#121224]">Hiring Pipeline</h2>
-                    <p className="text-[11px] text-[#717B9E]">Live stage breakdown across all active requisitions.</p>
-                  </div>
-                  <Link href="/recruiter/screening" className="text-xs font-bold text-[#275DF5] hover:underline">
-                    Run AI Screening →
+                  { label: "Active Jobs", val: dash?.active_jobs ?? 0, href: "/recruiter" },
+                  { label: "Live Programs", val: dash?.active_opportunities ?? 0, href: "/recruiter/opportunities" },
+                  { label: "Applications", val: dash?.total_applications ?? 0, href: "/recruiter/applicants" },
+                  { label: "Shortlisted", val: dash?.shortlisted ?? 0, href: "/recruiter/applicants" },
+                  { label: "Interviews", val: dash?.interviews ?? 0, href: "/recruiter/applicants" },
+                ].map((kpi) => (
+                  <Link
+                    key={kpi.label}
+                    href={kpi.href}
+                    className="rounded-[6px] border border-[#E5E7EB] bg-white px-4 py-3 transition hover:border-[#0A65CC]"
+                  >
+                    <p className="text-[11px] font-medium text-[#767F8C]">{kpi.label}</p>
+                    <p className="mt-0.5 font-mono text-xl font-bold text-[#18191C]">{kpi.val}</p>
                   </Link>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                  {[
-                    { label: "New / Submitted", val: dash?.submitted ?? 0, bar: "bg-[#275DF5]" },
-                    { label: "Under Review", val: dash?.under_review ?? 0, bar: "bg-[#6B46C1]" },
-                    { label: "Shortlisted", val: dash?.shortlisted ?? 0, bar: "bg-[#0E8A55]" },
-                    { label: "Interview", val: dash?.interviews ?? 0, bar: "bg-[#D96B27]" },
-                    { label: "Selected", val: dash?.selected ?? 0, bar: "bg-[#E0B03C]" },
-                  ].map((s) => (
-                    <div key={s.label} className="rounded-xl border border-[#E7E7F1] bg-[#F7F8FA] p-3">
-                      <div className={`h-1 w-8 rounded-full ${s.bar}`} />
-                      <p className="mt-2 font-mono text-lg font-extrabold text-[#121224]">{s.val}</p>
-                      <p className="text-[11px] font-medium text-[#474D6A]">{s.label}</p>
-                    </div>
-                  ))}
-                </div>
+                ))}
               </div>
 
-              {/* Manage Jobs Table (Naukri Employer Style) */}
-              <div className="rounded-2xl border border-[#E7E7F1] bg-white p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0F1F6] pb-4">
-                  <div>
-                    <h2 className="text-base font-extrabold text-[#121224]">Organization Requisitions</h2>
-                    <p className="text-xs text-[#717B9E]">Track active roles, verification status, and applicant counts.</p>
-                  </div>
-                  {(dash?.jobs || []).length > 0 && (
-                    <Link
-                      href="/recruiter/post-job"
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF4FF] px-4 py-2 text-xs font-bold text-[#275DF5] hover:bg-[#DCE8FF]"
-                    >
-                      <PlusCircle className="h-3.5 w-3.5" /> Post Job
-                    </Link>
-                  )}
-                </div>
-
-                {(dash?.jobs || []).length === 0 ? (
-                  <div className="py-10 text-center">
-                    <BriefcaseBusiness className="mx-auto h-8 w-8 text-[#717B9E]" />
-                    <p className="mt-2 text-sm font-bold text-[#121224]">No requisitions published yet</p>
-                    <p className="mt-1 text-xs text-[#717B9E]">Publish your first verified role to start receiving structured applications.</p>
-                    <Link
-                      href="/recruiter/post-job"
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#275DF5] px-5 py-2 text-xs font-bold text-white hover:bg-[#1E4AD4]"
-                    >
-                      <PlusCircle className="h-3.5 w-3.5" /> Post First Job
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="mt-2 overflow-x-auto">
-                    <table className="w-full min-w-[640px] text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#F0F1F6] text-[10px] font-bold uppercase tracking-wider text-[#717B9E]">
-                          <th className="py-3 pr-3">Role</th>
-                          <th className="py-3 pr-3">Mode</th>
-                          <th className="py-3 pr-3">Applicants</th>
-                          <th className="py-3 pr-3">Status</th>
-                          <th className="py-3 pr-3">Verification</th>
-                          <th className="py-3 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#F0F1F6]">
-                        {dash?.jobs.map((j) => (
-                          <tr key={j.id} className="hover:bg-[#F7F8FA]/60">
-                            <td className="py-3.5 pr-3">
-                              <p className="font-bold text-[#121224]">{j.title}</p>
-                              <p className="text-[11px] text-[#717B9E]">
-                                {j.city || "India"}
-                                {j.employment_type ? ` · ${j.employment_type.replace("_", " ")}` : ""}
-                              </p>
-                            </td>
-                            <td className="py-3.5 pr-3 capitalize text-[#474D6A]">{j.work_mode}</td>
-                            <td className="py-3.5 pr-3">
-                              <Link
-                                href="/recruiter/applicants"
-                                className="inline-flex items-center rounded-full bg-[#F5F0FF] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#6B46C1] hover:bg-[#EAE0FF]"
-                              >
-                                {j.applicants_count ?? 0}
-                              </Link>
-                            </td>
-                            <td className="py-3.5 pr-3">
-                              <span className="rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#275DF5]">
-                                {j.status}
-                              </span>
-                            </td>
-                            <td className="py-3.5 pr-3">
-                              <span className="rounded-full bg-[#F7F8FA] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#474D6A]">
-                                {j.verification_status}
-                              </span>
-                            </td>
-                            <td className="py-3.5 text-right">
-                              <div className="inline-flex items-center gap-2">
-                                {j.status === "published" && (
-                                  <Link
-                                    href={`/jobs/${j.slug || j.id}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-full border border-[#E7E7F1] bg-white px-3 py-1 font-bold text-[#275DF5] hover:border-[#275DF5]"
-                                  >
-                                    View <ExternalLink className="h-3 w-3" />
-                                  </Link>
-                                )}
+              {/* Manage Jobs Table — Exact Reference Layout */}
+              <div className="overflow-x-auto rounded-[6px] border border-[#E5E7EB] bg-white">
+                <table className="w-full min-w-[660px] text-left text-[13px]">
+                  <thead>
+                    <tr className="border-b border-[#E5E7EB] text-xs font-semibold text-[#18191C]">
+                      <th className="w-12 px-5 py-3.5">#</th>
+                      <th className="px-4 py-3.5">Job Title</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-4 py-3.5">Location</th>
+                      <th className="px-4 py-3.5 text-center">Applicants</th>
+                      <th className="px-4 py-3.5 text-center">Visible</th>
+                      <th className="px-5 py-3.5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {(dash?.jobs || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-5 py-12 text-center text-xs text-[#767F8C]">
+                          No jobs posted yet. Click &ldquo;Add new job&rdquo; below to publish your first opening.
+                        </td>
+                      </tr>
+                    ) : (
+                      dash?.jobs.map((j, idx) => (
+                        <tr key={j.id} className="text-[#474D6A] transition hover:bg-[#F8FAFC]">
+                          <td className="px-5 py-4 text-[#767F8C]">{idx + 1}</td>
+                          <td className="px-4 py-4 font-medium text-[#18191C]">
+                            <Link href={`/jobs/${j.slug || j.id}`} className="hover:text-[#0A65CC]">
+                              {j.title}
+                            </Link>
+                          </td>
+                          <td className="px-4 py-4">
+                            <span className="inline-flex rounded-[4px] bg-[#E7F0FA] px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[#0A65CC]">
+                              {j.status.replace("_", " ")}
+                            </span>
+                          </td>
+                          <td className="px-4 py-4">{j.city || j.work_mode}</td>
+                          <td className="px-4 py-4 text-center">
+                            <Link
+                              href="/recruiter/applicants"
+                              className="font-semibold text-[#18191C] hover:text-[#0A65CC] hover:underline"
+                            >
+                              {String(j.applicants_count ?? 0).padStart(2, "0")}
+                            </Link>
+                          </td>
+                          <td className="px-4 py-4 text-center">
+                            <input
+                              type="checkbox"
+                              checked={j.status === "published"}
+                              readOnly
+                              aria-label={`${j.title} visible`}
+                              className="h-4 w-4 accent-[#0A65CC] pointer-events-none"
+                            />
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              {j.status === "published" && (
                                 <Link
-                                  href="/recruiter/applicants"
-                                  className="rounded-full bg-[#121224] px-3 py-1 font-bold text-white hover:bg-[#275DF5]"
+                                  href={`/jobs/${j.slug || j.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-[4px] bg-[#E7F0FA] px-2.5 py-1 text-[11px] font-semibold text-[#0A65CC] hover:bg-[#D5E6FA]"
                                 >
-                                  Review
+                                  View <ExternalLink className="h-3 w-3" />
                                 </Link>
-                                <button
-                                  type="button"
-                                  aria-label={`Delete ${j.title}`}
-                                  onClick={() => void deleteJob(j.id, j.title)}
-                                  className="rounded-full border border-[#E7E7F1] p-1.5 text-[#717B9E] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                              )}
+                              <button
+                                type="button"
+                                aria-label={`Delete ${j.title}`}
+                                onClick={() => void deleteJob(j.id, j.title)}
+                                className="rounded-[4px] p-1.5 text-[#767F8C] hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex justify-end">
+                <Link
+                  href="/recruiter/post-job"
+                  className="rounded-[4px] bg-[#18191C] px-7 py-2.5 text-xs font-semibold text-white transition hover:bg-[#0A65CC]"
+                >
+                  Add new job
+                </Link>
               </div>
             </div>
       ) : tab === "post-job" ? (
-        <form onSubmit={createJob} className="space-y-5 rounded-2xl border border-[#E7E7F1] bg-white p-6">
+        <form onSubmit={createJob} className="max-w-2xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-extrabold text-[#061A48]">
-                Publish Job Requisition
-              </h2>
-              <p className="text-xs text-[#5A6B8C]">
-                Specify role scope, mandatory eligibility criteria, required competencies, compensation range, and screening questions.
-              </p>
-            </div>
+            <label className="text-sm font-medium text-[#18191C]">Job Title</label>
             <Link
               href="/ai?agent=jd-assistant&prompt=Draft%20a%20clear%20job%20description%20with%20responsibilities%20and%20skills%20for%20our%20open%20role"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#079BEA] hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A65CC] hover:underline"
             >
               <Sparkles className="h-3.5 w-3.5" /> Draft JD with MHAstry AI
             </Link>
           </div>
+          <input
+            required
+            minLength={3}
+            value={jobTitle}
+            onChange={(e) => setJobTitle(e.target.value)}
+            placeholder="Type here"
+            className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm text-[#18191C] placeholder:text-[#9CA3AF] outline-none focus:border-[#0A65CC]"
+          />
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <input
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-[#18191C]">Job Description</label>
+            <textarea
               required
-              minLength={3}
-              value={jobTitle}
-              onChange={(e) => setJobTitle(e.target.value)}
-              placeholder="Role Title (e.g. Full-Stack Engineer)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-2.5 text-sm"
+              minLength={20}
+              rows={4}
+              value={jobDesc}
+              onChange={(e) => setJobDesc(e.target.value)}
+              placeholder="Type here (minimum 20 characters)"
+              className="w-full rounded-[4px] border border-[#D1D5DB] bg-white p-3.5 text-sm text-[#18191C] placeholder:text-[#9CA3AF] outline-none focus:border-[#0A65CC]"
             />
-            <div className="grid grid-cols-3 gap-2">
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-[#18191C]">Responsibilities (Optional)</label>
+            <textarea
+              rows={3}
+              value={responsibilities}
+              onChange={(e) => setResponsibilities(e.target.value)}
+              placeholder="One bullet per line"
+              className="w-full rounded-[4px] border border-[#D1D5DB] bg-white p-3.5 text-sm text-[#18191C] placeholder:text-[#9CA3AF] outline-none focus:border-[#0A65CC]"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Job Type</label>
               <select
                 value={employmentType}
                 onChange={(e) => setEmploymentType(e.target.value)}
-                className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-2.5 py-2.5 text-xs font-semibold"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2.5 text-sm text-[#474D6A] outline-none focus:border-[#0A65CC]"
               >
                 <option value="full_time">Full Time</option>
                 <option value="internship">Internship</option>
                 <option value="contract">Contract</option>
                 <option value="part_time">Part Time</option>
               </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Job Location</label>
+              <input
+                value={jobCity}
+                onChange={(e) => setJobCity(e.target.value)}
+                placeholder="City"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2.5 text-sm text-[#18191C] outline-none focus:border-[#0A65CC]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Work Mode</label>
               <select
                 value={jobMode}
                 onChange={(e) => setJobMode(e.target.value)}
-                className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-2.5 py-2.5 text-xs font-semibold"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2.5 text-sm text-[#474D6A] outline-none focus:border-[#0A65CC]"
               >
                 <option value="hybrid">Hybrid</option>
                 <option value="onsite">Onsite</option>
                 <option value="remote">Remote</option>
               </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Salary Min (INR)</label>
               <input
-                value={jobCity}
-                onChange={(e) => setJobCity(e.target.value)}
-                placeholder="City"
-                className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-2.5 py-2.5 text-xs"
+                type="number"
+                min={0}
+                max={1000000000}
+                value={salaryMin}
+                onChange={(e) => setSalaryMin(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Salary Max (INR)</label>
+              <input
+                type="number"
+                min={0}
+                max={1000000000}
+                value={salaryMax}
+                onChange={(e) => setSalaryMax(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
               />
             </div>
           </div>
 
-          <textarea
-            required
-            minLength={20}
-            rows={4}
-            value={jobDesc}
-            onChange={(e) => setJobDesc(e.target.value)}
-            placeholder="Role summary & description (min 20 characters)"
-            className="w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-3.5 text-sm"
-          />
-
-          <textarea
-            rows={3}
-            value={responsibilities}
-            onChange={(e) => setResponsibilities(e.target.value)}
-            placeholder="Key responsibilities (optional)"
-            className="w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-3.5 text-sm"
-          />
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <input
-              value={skillsCsv}
-              onChange={(e) => setSkillsCsv(e.target.value)}
-              placeholder="Required skills (e.g. Python, React, SQL)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
-            />
-            <input
-              value={prefSkillsCsv}
-              onChange={(e) => setPrefSkillsCsv(e.target.value)}
-              placeholder="Preferred skills (optional)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
-            />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Required Skills</label>
+              <input
+                value={skillsCsv}
+                onChange={(e) => setSkillsCsv(e.target.value)}
+                placeholder="Comma-separated skills"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Preferred Skills</label>
+              <input
+                value={prefSkillsCsv}
+                onChange={(e) => setPrefSkillsCsv(e.target.value)}
+                placeholder="Optional preferred skills"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
+              />
+            </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-4">
             <input
               value={educationCriteria}
               onChange={(e) => setEducationCriteria(e.target.value)}
-              placeholder="Eligibility (e.g. B.Tech / MCA)"
-              className="sm:col-span-2 rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2.5 text-xs"
+              placeholder="Eligibility (e.g. Graduate)"
+              className="rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs outline-none focus:border-[#0A65CC]"
             />
             <input
               type="number"
@@ -1008,13 +925,13 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
               value={minCgpa}
               onChange={(e) => setMinCgpa(e.target.value)}
               placeholder="Min CGPA"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2.5 text-xs"
+              className="rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs outline-none focus:border-[#0A65CC]"
             />
             <input
               value={gradYearsCsv}
               onChange={(e) => setGradYearsCsv(e.target.value)}
               placeholder="Batches (2025, 2026)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2.5 text-xs"
+              className="rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs outline-none focus:border-[#0A65CC]"
             />
             <input
               type="number"
@@ -1023,28 +940,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
               value={expMonths}
               onChange={(e) => setExpMonths(e.target.value)}
               placeholder="Min Exp (mos)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-2.5 text-xs"
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <input
-              type="number"
-              min={0}
-              max={1000000000}
-              value={salaryMin}
-              onChange={(e) => setSalaryMin(e.target.value)}
-              placeholder="Min Salary (INR / year or month)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
-            />
-            <input
-              type="number"
-              min={0}
-              max={1000000000}
-              value={salaryMax}
-              onChange={(e) => setSalaryMax(e.target.value)}
-              placeholder="Max Salary (INR)"
-              className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3.5 py-2.5 text-sm"
+              className="rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs outline-none focus:border-[#0A65CC]"
             />
           </div>
 
@@ -1055,8 +951,11 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
             onChangeQuestions={setCustomQuestions}
           />
 
-          <button type="submit" className="rounded-full bg-[#275DF5] px-7 py-3 text-xs font-bold text-white shadow-xs transition hover:bg-[#1E4AD4]">
-            Publish Requisition
+          <button
+            type="submit"
+            className="rounded-[4px] bg-[#18191C] px-10 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#0A65CC]"
+          >
+            ADD
           </button>
         </form>
       ) : tab === "opportunities" ? (
@@ -1068,42 +967,39 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
         />
       ) : tab === "screening" ? (
         <div className="space-y-5">
-          {/* Dedicated AI Resume Shortlisting Page */}
           {!dash || dash.jobs.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#CFD6EA] bg-white p-10 text-center text-sm text-[#474D6A]">
-              <Sparkles className="mx-auto h-8 w-8 text-[#275DF5]" />
-              <p className="mt-2 font-bold text-[#121224]">Publish a requisition first to run AI Talent Screening.</p>
+            <div className="rounded-[6px] border border-dashed border-[#D1D5DB] bg-white p-10 text-center text-sm text-[#5E6670]">
+              <Sparkles className="mx-auto h-8 w-8 text-[#0A65CC]" />
+              <p className="mt-2 font-bold text-[#18191C]">Add a job first to run AI Talent Screening.</p>
               <Link
                 href="/recruiter/post-job"
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#275DF5] px-5 py-2 text-xs font-bold text-white"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-[4px] bg-[#18191C] px-6 py-2 text-xs font-semibold text-white hover:bg-[#0A65CC]"
               >
-                <PlusCircle className="h-3.5 w-3.5" /> Post a Job
+                Add Job
               </Link>
             </div>
           ) : (
-            <section className="rounded-3xl border border-[#DCE6F5] bg-gradient-to-br from-[#061A48] via-[#0A2B6E] to-[#075BCC] p-5 text-white shadow-sm sm:p-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#F4D06F]">
-                    <Sparkles className="h-3.5 w-3.5" /> AI Talent Screening
-                  </div>
-                  <h2 className="text-lg font-extrabold">Rank &amp; Shortlist Candidates by ATS Alignment &amp; Key Criteria</h2>
-                  <p className="text-xs text-blue-100">
-                    Advisory evaluation only. Mandatory eligibility criteria are verified independently from keyword alignment, and no candidate is automatically rejected.
-                  </p>
+            <section className="rounded-[6px] border border-[#E5E7EB] bg-white p-6 space-y-5">
+              <div className="border-b border-[#E5E7EB] pb-4">
+                <div className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#E7F0FA] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0A65CC]">
+                  <Sparkles className="h-3.5 w-3.5" /> AI Talent Screening
                 </div>
+                <h2 className="mt-2 text-lg font-bold text-[#18191C]">Rank &amp; Shortlist Candidates by ATS Alignment</h2>
+                <p className="mt-1 text-xs text-[#5E6670]">
+                  Advisory evaluation only. Mandatory eligibility criteria are verified independently, and no candidate is automatically rejected.
+                </p>
               </div>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-12">
-                <label className="sm:col-span-4 space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-blue-100">Job Posting</span>
+              <div className="grid gap-4 sm:grid-cols-12">
+                <label className="sm:col-span-4 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#18191C]">Job Posting</span>
                   <select
                     value={shortlistJobId || dash.jobs[0]?.id || ""}
                     onChange={(e) => {
                       setShortlistJobId(e.target.value);
                       setShortlistResult(null);
                     }}
-                    className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs font-semibold text-[#061A48] focus:outline-none"
+                    className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-semibold text-[#18191C] outline-none focus:border-[#0A65CC]"
                   >
                     {dash.jobs.map((j) => (
                       <option key={j.id} value={j.id}>
@@ -1113,23 +1009,21 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                   </select>
                 </label>
 
-                <label className="sm:col-span-5 space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-blue-100">
-                    Additional Keywords (Optional, Comma-Separated)
-                  </span>
+                <label className="sm:col-span-5 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#18191C]">Additional Keywords (Optional)</span>
                   <input
                     type="text"
                     value={shortlistKeywords}
                     onChange={(e) => setShortlistKeywords(e.target.value)}
-                    placeholder="e.g. Spring Boot, PostgreSQL, Docker, REST"
-                    className="w-full rounded-xl border border-white/20 bg-white/95 px-3 py-2 text-xs text-[#061A48] placeholder:text-[#7D8CA8] focus:outline-none"
+                    placeholder="Comma-separated criteria"
+                    className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs outline-none focus:border-[#0A65CC]"
                   />
                 </label>
 
-                <label className="sm:col-span-3 space-y-1">
-                  <span className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-blue-100">
+                <label className="sm:col-span-3 space-y-1.5">
+                  <span className="flex items-center justify-between text-xs font-semibold text-[#18191C]">
                     <span>Min ATS Score</span>
-                    <span className="font-mono text-[#F4D06F]">{shortlistMinScore}</span>
+                    <span className="font-mono text-[#0A65CC]">{shortlistMinScore}</span>
                   </span>
                   <input
                     type="range"
@@ -1138,17 +1032,17 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                     step={5}
                     value={shortlistMinScore}
                     onChange={(e) => setShortlistMinScore(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-[#E0B03C]"
+                    className="mt-2 w-full accent-[#0A65CC]"
                   />
                 </label>
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 <button
                   type="button"
                   disabled={shortlistLoading}
                   onClick={() => void runAiShortlist(false)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E0B03C] px-4 py-2 text-xs font-extrabold text-[#061A48] hover:bg-[#ECC154] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#0A65CC] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0852A6] disabled:opacity-60"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   {shortlistLoading ? "Evaluating Applicants…" : "Evaluate & Rank Applicants"}
@@ -1158,99 +1052,60 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                     type="button"
                     disabled={shortlistLoading}
                     onClick={() => void runAiShortlist(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-600 disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#18191C] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0A65CC] disabled:opacity-60"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Confirm &amp; Shortlist Qualifying ({shortlistResult.qualifying_count})
+                    Shortlist Qualifying ({shortlistResult.qualifying_count})
                   </button>
                 )}
               </div>
 
               {shortlistResult && (
-                <div className="mt-4 overflow-x-auto rounded-2xl bg-white p-3 text-[#061A48]">
+                <div className="overflow-x-auto rounded-[6px] border border-[#E5E7EB]">
                   {shortlistResult.candidates.length === 0 ? (
-                    <p className="py-3 text-center text-xs text-[#5A6B8C]">
+                    <p className="py-6 text-center text-xs text-[#767F8C]">
                       No submitted applications are available for this requisition.
                     </p>
                   ) : (
                     <table className="w-full min-w-[640px] text-left text-xs">
                       <thead>
-                        <tr className="border-b border-[#E5ECF7] text-[10px] font-bold uppercase tracking-wider text-[#5A6B8C]">
-                          <th className="px-2 py-2">Candidate</th>
-                          <th className="px-2 py-2">ATS Match</th>
-                          <th className="px-2 py-2">Eligibility</th>
-                          <th className="px-2 py-2">Matched Keywords</th>
-                          <th className="px-2 py-2">Missing Keywords</th>
-                          <th className="px-2 py-2">Status</th>
+                        <tr className="border-b border-[#E5E7EB] text-[11px] font-semibold text-[#18191C]">
+                          <th className="px-4 py-3">Candidate</th>
+                          <th className="px-4 py-3">ATS Match</th>
+                          <th className="px-4 py-3">Eligibility</th>
+                          <th className="px-4 py-3">Matched</th>
+                          <th className="px-4 py-3">Missing</th>
+                          <th className="px-4 py-3">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EEF3FB]">
+                      <tbody className="divide-y divide-[#E5E7EB]">
                         {shortlistResult.candidates.map((c) => (
-                          <tr key={c.application_id}>
-                            <td className="px-2 py-2.5">
-                              <p className="font-bold text-[#061A48]">{c.candidate_name}</p>
-                              <p className="text-[11px] text-[#5A6B8C]">{c.candidate_email}</p>
+                          <tr key={c.application_id} className="hover:bg-[#F8FAFC]">
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-[#18191C]">{c.candidate_name}</p>
+                              <p className="text-[11px] text-[#767F8C]">{c.candidate_email}</p>
                             </td>
-                            <td className="px-2 py-2.5">
-                              <span
-                                className={`inline-block rounded-lg px-2 py-0.5 font-mono text-[11px] font-extrabold ${
-                                  c.ats_score >= shortlistResult.min_ats_score
-                                    ? "bg-emerald-50 text-emerald-700"
-                                    : "bg-amber-50 text-amber-800"
-                                }`}
-                              >
-                                {c.ats_score}/100
+                            <td className="px-4 py-3 font-mono font-bold text-[#0A65CC]">{c.ats_score}/100</td>
+                            <td className="px-4 py-3">
+                              <span className={`rounded-[4px] px-2 py-0.5 text-[10px] font-bold uppercase ${c.eligibility_passed ? "bg-[#E7F0FA] text-[#0A65CC]" : "bg-rose-50 text-rose-700"}`}>
+                                {c.eligibility_passed ? "Eligible" : "Check"}
                               </span>
                             </td>
-                            <td className="px-2 py-2.5">
-                              <span
-                                title={c.eligibility_reasons.join(" · ")}
-                                className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                  c.eligibility_passed
-                                    ? "bg-blue-50 text-[#075BCC]"
-                                    : "bg-rose-50 text-rose-700"
-                                }`}
-                              >
-                                {c.eligibility_passed ? "Eligible" : "Check Criteria"}
-                              </span>
-                            </td>
-                            <td className="px-2 py-2.5">
+                            <td className="px-4 py-3">
                               <div className="flex flex-wrap gap-1">
-                                {c.matched_keywords.length === 0 ? (
-                                  <span className="text-[#7D8CA8]">—</span>
-                                ) : (
-                                  c.matched_keywords.slice(0, 6).map((kw) => (
-                                    <span
-                                      key={kw}
-                                      className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
-                                    >
-                                      {kw}
-                                    </span>
-                                  ))
-                                )}
+                                {c.matched_keywords.length === 0 ? "—" : c.matched_keywords.slice(0, 5).map((kw) => (
+                                  <span key={kw} className="rounded bg-[#E7F0FA] px-1.5 py-0.5 text-[10px] font-medium text-[#0A65CC]">{kw}</span>
+                                ))}
                               </div>
                             </td>
-                            <td className="px-2 py-2.5">
+                            <td className="px-4 py-3">
                               <div className="flex flex-wrap gap-1">
-                                {c.missing_keywords.length === 0 ? (
-                                  <span className="text-[#7D8CA8]">None</span>
-                                ) : (
-                                  c.missing_keywords.slice(0, 5).map((kw) => (
-                                    <span
-                                      key={kw}
-                                      className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
-                                    >
-                                      {kw}
-                                    </span>
-                                  ))
-                                )}
+                                {c.missing_keywords.length === 0 ? "None" : c.missing_keywords.slice(0, 4).map((kw) => (
+                                  <span key={kw} className="rounded bg-[#F1F2F4] px-1.5 py-0.5 text-[10px] font-medium text-[#5E6670]">{kw}</span>
+                                ))}
                               </div>
                             </td>
-                            <td className="px-2 py-2.5">
-                              <span className="rounded bg-[#EFF7FF] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#075BCC]">
-                                {c.status.replace("_", " ")}
-                              </span>
-                            </td>
+                            <td className="px-4 py-3 uppercase text-[10px] font-bold text-[#474D6A]">{c.status.replace("_", " ")}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1262,253 +1117,286 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           )}
         </div>
       ) : tab === "applicants" ? (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E7F1] bg-gradient-to-r from-[#EEF4FF] to-white px-5 py-3.5">
-            <p className="text-xs font-semibold text-[#121224]">
-              Want to rank applicants automatically by ATS score &amp; JD keywords?
-            </p>
-            <Link
-              href="/recruiter/screening"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#275DF5] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#1E4AD4]"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> Open AI Talent Screening →
-            </Link>
+        <div className="max-w-5xl space-y-5">
+          {/* View Applications Table — Exact Reference Layout */}
+          <div className="overflow-visible rounded-[6px] border border-[#E5E7EB] bg-white">
+            <div className="overflow-x-auto lg:overflow-visible">
+              <table className="w-full min-w-[700px] text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E5E7EB] text-xs font-semibold text-[#18191C]">
+                    <th className="w-12 px-5 py-3.5">#</th>
+                    <th className="px-4 py-3.5">User name</th>
+                    <th className="px-4 py-3.5">Job Title</th>
+                    <th className="px-4 py-3.5">Stage</th>
+                    <th className="px-4 py-3.5">Resume</th>
+                    <th className="w-24 px-5 py-3.5 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {applicants.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-12 text-center text-xs text-[#767F8C]">
+                        No applications have been submitted yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    applicants.map((a, idx) => (
+                      <React.Fragment key={a.id}>
+                        <tr className="text-[#474D6A] transition hover:bg-[#F8FAFC]">
+                          <td className="px-5 py-3.5 text-[#767F8C]">{idx + 1}</td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E7F0FA] text-xs font-bold text-[#0A65CC]">
+                                {(a.candidate_name || "C")[0]?.toUpperCase()}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-[#18191C]">{a.candidate_name}</p>
+                                <p className="truncate text-[11px] text-[#767F8C]">{a.candidate_email}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">{a.job_title}</td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex rounded-[4px] px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                                a.status === "shortlisted" || a.status === "selected"
+                                  ? "bg-[#E7F0FA] text-[#0A65CC]"
+                                  : a.status === "rejected"
+                                    ? "bg-red-50 text-red-600"
+                                    : "bg-[#F1F2F4] text-[#5E6670]"
+                              }`}
+                            >
+                              {a.status.replace("_", " ")}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <button
+                              type="button"
+                              onClick={() => void downloadCandidateResume(a.id, a.candidate_name)}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#E7F0FA] px-3 py-1.5 text-xs font-semibold text-[#0A65CC] transition hover:bg-[#D5E6FA]"
+                            >
+                              Resume <Download className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                          <td className="relative px-5 py-3.5 text-center">
+                            <button
+                              type="button"
+                              aria-label={`Actions for ${a.candidate_name}`}
+                              onClick={() => setOpenActionId(openActionId === a.id ? null : a.id)}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[#5E6670] hover:bg-[#E7F0FA] hover:text-[#0A65CC]"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                            {openActionId === a.id && (
+                              <div className="absolute right-8 top-11 z-30 w-40 rounded-[6px] border border-[#E5E7EB] bg-white py-1.5 text-left shadow-lg">
+                                <button
+                                  type="button"
+                                  disabled={a.status === "withdrawn"}
+                                  onClick={() => void quickUpdateStage(a.id, "shortlisted")}
+                                  className="block w-full px-4 py-1.5 text-left text-xs font-semibold text-[#0A65CC] hover:bg-[#E7F0FA] disabled:opacity-40"
+                                >
+                                  Accept
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={a.status === "withdrawn"}
+                                  onClick={() => void quickUpdateStage(a.id, "rejected")}
+                                  className="block w-full px-4 py-1.5 text-left text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-40"
+                                >
+                                  Reject
+                                </button>
+                                <div className="my-1 border-t border-[#E5E7EB]" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionId(null);
+                                    setExpandedApplicantId(expandedApplicantId === a.id ? null : a.id);
+                                    setReplyTargetId(a.id);
+                                    setReplyStage(a.status === "submitted" || !STAGES.some((s) => s.value === a.status) ? "shortlisted" : a.status);
+                                  }}
+                                  className="block w-full px-4 py-1.5 text-left text-xs font-medium text-[#18191C] hover:bg-[#F5F7FA]"
+                                >
+                                  Review &amp; Reply
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={a.status === "withdrawn" || a.status === "rejected"}
+                                  onClick={() => {
+                                    setOpenActionId(null);
+                                    setExpandedApplicantId(a.id);
+                                    setSchedulingId(schedulingId === a.id ? null : a.id);
+                                  }}
+                                  className="block w-full px-4 py-1.5 text-left text-xs font-medium text-[#18191C] hover:bg-[#F5F7FA] disabled:opacity-40"
+                                >
+                                  Schedule Interview
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+
+                        {/* Expandable Details, Reply & Interview Drawer */}
+                        {(expandedApplicantId === a.id || replyTargetId === a.id || schedulingId === a.id) && (
+                          <tr className="bg-[#F8FAFC]">
+                            <td colSpan={6} className="px-6 py-4 space-y-3">
+                              {a.application_snapshot && (
+                                <div className="grid gap-3 text-xs sm:grid-cols-3">
+                                  <div className="space-y-1">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0A65CC]">Links &amp; Contact</p>
+                                    <p className="text-[#474D6A]">{a.application_snapshot.personal?.phone || a.candidate_phone || "—"}</p>
+                                    {a.application_snapshot.personal?.linkedin_url && (
+                                      <a href={a.application_snapshot.personal.linkedin_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#0A65CC] hover:underline">LinkedIn ↗</a>
+                                    )}
+                                    {a.application_snapshot.personal?.github_url && (
+                                      <a href={a.application_snapshot.personal.github_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#0A65CC] hover:underline">GitHub ↗</a>
+                                    )}
+                                    {a.application_snapshot.personal?.portfolio_url && (
+                                      <a href={a.application_snapshot.personal.portfolio_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#0A65CC] hover:underline">Portfolio ↗</a>
+                                    )}
+                                  </div>
+                                  <div className="space-y-1">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0A65CC]">Education</p>
+                                    <p className="font-semibold text-[#18191C]">{a.application_snapshot.education?.college_name || "—"}</p>
+                                    <p className="text-[#474D6A]">
+                                      {[a.application_snapshot.education?.degree, a.application_snapshot.education?.branch].filter(Boolean).join(" · ") || "—"}
+                                    </p>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#0A65CC]">Experience &amp; Skills</p>
+                                    <p className="font-semibold capitalize text-[#18191C]">{a.application_snapshot.professional?.experience_level || "fresher"}</p>
+                                    {a.application_snapshot.professional?.technical_skills && (
+                                      <p className="text-[#474D6A]">{a.application_snapshot.professional.technical_skills}</p>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                              {a.answers && a.answers.length > 0 && (
+                                <div className="rounded-[4px] border border-[#E5E7EB] bg-white p-3 text-xs space-y-1.5">
+                                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#767F8C]">Candidate Answers</p>
+                                  {a.answers.map((ans, i) => (
+                                    <div key={i}>
+                                      <p className="font-semibold text-[#18191C]">{ans.question}</p>
+                                      <p className="text-[#474D6A]">{ans.answer}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {replyTargetId === a.id && (
+                                <div className="grid gap-2 sm:grid-cols-12">
+                                  <select
+                                    value={replyStage}
+                                    onChange={(e) => setReplyStage(e.target.value)}
+                                    className="sm:col-span-3 rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-semibold"
+                                  >
+                                    {STAGES.map((st) => (
+                                      <option key={st.value} value={st.value}>{st.label}</option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    value={replyMessage}
+                                    onChange={(e) => setReplyMessage(e.target.value)}
+                                    placeholder="Reply note emailed to candidate…"
+                                    className="sm:col-span-6 rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => void sendApplicantReply(a.id)}
+                                    className="sm:col-span-3 inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#0A65CC] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0852A6]"
+                                  >
+                                    <Send className="h-3.5 w-3.5" /> Send &amp; Update
+                                  </button>
+                                </div>
+                              )}
+
+                              {schedulingId === a.id && (
+                                <div className="grid gap-2 sm:grid-cols-12">
+                                  <input
+                                    value={interviewTitle}
+                                    onChange={(e) => setInterviewTitle(e.target.value)}
+                                    placeholder="Round title"
+                                    className="sm:col-span-3 rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs"
+                                  />
+                                  <input
+                                    type="datetime-local"
+                                    value={interviewAt}
+                                    onChange={(e) => setInterviewAt(e.target.value)}
+                                    className="sm:col-span-3 rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs"
+                                  />
+                                  <input
+                                    value={interviewLink}
+                                    onChange={(e) => setInterviewLink(e.target.value)}
+                                    placeholder="Meeting link (https://...)"
+                                    className="sm:col-span-4 rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => void scheduleInterview(a.id)}
+                                    className="sm:col-span-2 rounded-[4px] bg-[#18191C] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0A65CC]"
+                                  >
+                                    Send Invite
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {applicants.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#C7D7EE] bg-white p-8 text-center text-sm text-[#5A6B8C]">
-              <Users className="mx-auto h-7 w-7 text-[#075BCC]" />
-              <p className="mt-2">No applications have been submitted yet.</p>
-            </div>
-          ) : (
-            applicants.map((a) => (
-              <div key={a.id} className="rounded-2xl border border-[#DCE6F5] bg-white p-5 space-y-3">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-extrabold text-[#061A48]">{a.candidate_name}</p>
-                      <span className="rounded-lg bg-[#EFF7FF] px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-[#075BCC]">
-                        {a.status.replace("_", " ")}
-                      </span>
-                      {typeof a.ats_score === "number" && (
-                        <span className="rounded-lg bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
-                          ATS {a.ats_score}/100
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-[#5A6B8C]">
-                      Applied for <strong className="text-[#061A48]">{a.job_title}</strong>
-                    </p>
-                    <div className="flex flex-wrap gap-3 text-xs text-[#495A7A]">
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="h-3.5 w-3.5 text-[#075BCC]" /> {a.candidate_email}
-                      </span>
-                      {a.candidate_phone && (
-                        <span className="inline-flex items-center gap-1">
-                          <Phone className="h-3.5 w-3.5 text-[#079BEA]" /> {a.candidate_phone}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void downloadCandidateResume(a.id, a.candidate_name)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs font-bold text-[#061A48] hover:bg-[#EFF7FF]"
-                    >
-                      <Download className="h-3.5 w-3.5 text-[#075BCC]" /> Resume
-                    </button>
-                    <button
-                      type="button"
-                      disabled={a.status === "withdrawn"}
-                      title={a.status === "withdrawn" ? "Candidate withdrew this application" : undefined}
-                      onClick={() => {
-                        setReplyTargetId(replyTargetId === a.id ? null : a.id);
-                        setReplyStage(
-                          a.status === "submitted" || !STAGES.some((s) => s.value === a.status)
-                            ? "shortlisted"
-                            : a.status
-                        );
-                      }}
-                      className="mastry-ribbon-gradient inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
-                    >
-                      <Send className="h-3.5 w-3.5" /> Review &amp; Reply
-                    </button>
-                    <button
-                      type="button"
-                      disabled={a.status === "withdrawn" || a.status === "rejected"}
-                      onClick={() => setSchedulingId(schedulingId === a.id ? null : a.id)}
-                      className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF] disabled:opacity-40"
-                    >
-                      Schedule Interview
-                    </button>
-                  </div>
-                </div>
-
-                {/* Submitted Candidate Profile Snapshot */}
-                {a.application_snapshot && (
-                  <div className="grid gap-3 rounded-xl border border-[#EEF3FB] bg-[#F8FAFE] p-3.5 text-xs sm:grid-cols-3">
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#075BCC]">
-                        Links &amp; Contact
-                      </p>
-                      <p className="text-[#2C3B59]">{a.application_snapshot.personal?.phone || a.candidate_phone || "—"}</p>
-                      {a.application_snapshot.personal?.linkedin_url && (
-                        <a href={a.application_snapshot.personal.linkedin_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#075BCC] hover:underline">LinkedIn ↗</a>
-                      )}
-                      {a.application_snapshot.personal?.github_url && (
-                        <a href={a.application_snapshot.personal.github_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#075BCC] hover:underline">GitHub ↗</a>
-                      )}
-                      {a.application_snapshot.personal?.portfolio_url && (
-                        <a href={a.application_snapshot.personal.portfolio_url} target="_blank" rel="noreferrer" className="block font-semibold text-[#075BCC] hover:underline">Portfolio ↗</a>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#075BCC]">
-                        Education
-                      </p>
-                      <p className="font-semibold text-[#061A48]">{a.application_snapshot.education?.college_name || "—"}</p>
-                      <p className="text-[#2C3B59]">
-                        {[a.application_snapshot.education?.degree, a.application_snapshot.education?.branch].filter(Boolean).join(" · ") || "—"}
-                      </p>
-                      <p className="text-[#495A7A]">
-                        {a.application_snapshot.education?.graduation_year ? `Batch ${a.application_snapshot.education.graduation_year}` : ""}
-                        {a.application_snapshot.education?.cgpa ? ` · CGPA ${a.application_snapshot.education.cgpa}` : ""}
-                        {a.application_snapshot.education?.backlogs ? ` · Backlogs: ${a.application_snapshot.education.backlogs}` : ""}
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#075BCC]">
-                        Experience &amp; Skills
-                      </p>
-                      <p className="font-semibold capitalize text-[#061A48]">
-                        {a.application_snapshot.professional?.experience_level || "fresher"}
-                        {a.application_snapshot.professional?.previous_company ? ` · ${a.application_snapshot.professional.previous_company}` : ""}
-                      </p>
-                      {a.application_snapshot.professional?.technical_skills && (
-                        <p className="text-[#2C3B59]">{a.application_snapshot.professional.technical_skills}</p>
-                      )}
-                      {a.application_snapshot.professional?.projects && (
-                        <p className="line-clamp-2 text-[#495A7A]">{a.application_snapshot.professional.projects}</p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Company Screening Question Answers */}
-                {a.answers && a.answers.length > 0 && (
-                  <div className="rounded-xl bg-[#F8FAFE] p-3.5 space-y-2 text-xs">
-                    <p className="font-bold uppercase tracking-wider text-[10px] text-[#5A6B8C]">
-                      Candidate Answers
-                    </p>
-                    {a.answers.map((ans, idx) => (
-                      <div key={idx}>
-                        <p className="font-bold text-[#061A48]">{ans.question}</p>
-                        <p className="text-[#2C3B59]">{ans.answer}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {replyTargetId === a.id && (
-                  <div className="rounded-xl border border-[#075BCC]/30 bg-[#EFF7FF]/60 p-4 space-y-3">
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <select
-                        value={replyStage}
-                        onChange={(e) => setReplyStage(e.target.value)}
-                        className="rounded-xl border border-[#DCE6F5] bg-white px-3 py-2 text-xs font-bold text-[#061A48]"
-                      >
-                        {STAGES.map((st) => (
-                          <option key={st.value} value={st.value}>
-                            {st.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        value={replyMessage}
-                        onChange={(e) => setReplyMessage(e.target.value)}
-                        placeholder="Write reply message to candidate (emailed + shown in portal)..."
-                        className="sm:col-span-2 rounded-xl border border-[#DCE6F5] bg-white px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void sendApplicantReply(a.id)}
-                      className="mastry-ribbon-gradient rounded-xl px-4 py-2 text-xs font-bold text-white"
-                    >
-                      Send Email &amp; Update Candidate Portal
-                    </button>
-                  </div>
-                )}
-
-                {schedulingId === a.id && (
-                  <div className="grid gap-2 border-t border-[#EEF3FB] pt-3 sm:grid-cols-4">
-                    <input
-                      value={interviewTitle}
-                      onChange={(e) => setInterviewTitle(e.target.value)}
-                      placeholder="Round title"
-                      className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs"
-                    />
-                    <input
-                      type="datetime-local"
-                      value={interviewAt}
-                      onChange={(e) => setInterviewAt(e.target.value)}
-                      className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs"
-                    />
-                    <input
-                      value={interviewLink}
-                      onChange={(e) => setInterviewLink(e.target.value)}
-                      placeholder="Meeting link (Google Meet/Zoom)"
-                      className="rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-3 py-1.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void scheduleInterview(a.id)}
-                      className="mastry-ribbon-gradient rounded-xl px-3 py-1.5 text-xs font-bold text-white"
-                    >
-                      Send Interview Invite
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
+          <div className="flex items-center justify-between text-xs text-[#767F8C]">
+            <span>Need automated ATS keyword ranking?</span>
+            <Link href="/recruiter/screening" className="font-semibold text-[#0A65CC] hover:underline">
+              Open AI Talent Screening →
+            </Link>
+          </div>
         </div>
       ) : (
-        <form onSubmit={submitVerification} className="space-y-4 rounded-2xl border border-[#E7E7F1] bg-white p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F0F1F6] pb-3.5">
+        <form onSubmit={submitVerification} className="max-w-xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
             <div>
-              <h2 className="text-base font-extrabold text-[#121224]">Company Verification Details</h2>
-              <p className="text-xs text-[#717B9E]">Submit official registration details to verify your organization badge.</p>
+              <h2 className="text-base font-bold text-[#18191C]">Company Verification</h2>
+              <p className="text-xs text-[#5E6670]">Submit official registration details to verify your organization badge.</p>
             </div>
-            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold uppercase ${
+            <span className={`inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-[11px] font-bold uppercase ${
               dash?.organization.verification_status === "verified"
-                ? "bg-emerald-50 text-emerald-700"
+                ? "bg-[#E7F0FA] text-[#0A65CC]"
                 : "bg-amber-50 text-amber-800"
             }`}>
               <ShieldCheck className="h-3.5 w-3.5" />
               {dash?.organization.verification_status || "Pending"}
             </span>
           </div>
-          <input
-            required
-            minLength={3}
-            value={regRef}
-            onChange={(e) => setRegRef(e.target.value)}
-            placeholder="CIN / GSTIN / Company Registration Number"
-            className="w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-2.5 text-sm"
-          />
-          <textarea
-            required
-            minLength={5}
-            rows={3}
-            value={docNotes}
-            onChange={(e) => setDocNotes(e.target.value)}
-            placeholder="Verification notes or official domain confirmation details"
-            className="w-full rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] p-4 text-sm"
-          />
-          <button type="submit" className="rounded-full bg-[#275DF5] px-6 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1E4AD4]">
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-[#18191C]">Registration Number</label>
+            <input
+              required
+              minLength={3}
+              value={regRef}
+              onChange={(e) => setRegRef(e.target.value)}
+              placeholder="CIN / GSTIN / Company Registration Number"
+              className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-[#18191C]">Verification Notes</label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={docNotes}
+              onChange={(e) => setDocNotes(e.target.value)}
+              placeholder="Official domain confirmation details"
+              className="w-full rounded-[4px] border border-[#D1D5DB] bg-white p-3.5 text-sm outline-none focus:border-[#0A65CC]"
+            />
+          </div>
+          <button type="submit" className="rounded-[4px] bg-[#18191C] px-7 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#0A65CC]">
             Submit Verification
           </button>
         </form>
