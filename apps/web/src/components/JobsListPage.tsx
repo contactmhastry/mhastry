@@ -14,14 +14,74 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, type JobItem } from "@/lib/api";
-import { BADGE_PALETTES, PREVIEW_SAMPLE_JOBS, type PreviewJob } from "@/lib/previewJobs";
 import { useAuth } from "@/components/AuthContext";
 import { useRealtimeTopics, useSupabaseTableChanges } from "@/lib/realtime";
 
 const JOBS_PER_PAGE = 9;
 
+const BADGE_PALETTES = [
+  { bg: "#E7F0FA", color: "#0A65CC" },
+  { bg: "#EEF2FF", color: "#4338CA" },
+  { bg: "#ECFDF5", color: "#047857" },
+  { bg: "#FFF7ED", color: "#C2410C" },
+  { bg: "#FEF2F2", color: "#B91C1C" },
+  { bg: "#F5F3FF", color: "#6D28D9" },
+  { bg: "#ECFEFF", color: "#0E7490" },
+  { bg: "#18191C", color: "#FFFFFF" },
+];
+
+const CATEGORY_META: Record<string, { label: string; keywords: string[] }> = {
+  it: {
+    label: "IT jobs",
+    keywords: [
+      "software", "full stack", "backend", "frontend", "cloud", "security",
+      "qa", "automation", "mobile", "developer", "api", "sql", "web", "it",
+    ],
+  },
+  sales: {
+    label: "Sales jobs",
+    keywords: ["sales", "business development", "revenue", "account executive", "bde"],
+  },
+  marketing: {
+    label: "Marketing jobs",
+    keywords: ["marketing", "seo", "content", "growth", "brand", "campaign", "social media", "editorial"],
+  },
+  "data-science": {
+    label: "Data Science jobs",
+    keywords: ["data", "ai", "machine learning", "analytics", "analyst", "statistical", "research", "ml", "sql"],
+  },
+  hr: {
+    label: "HR jobs",
+    keywords: ["hr", "human resources", "talent", "recruiter", "people", "hiring"],
+  },
+  engineering: {
+    label: "Engineering jobs",
+    keywords: ["engineer", "developer", "architect", "infrastructure", "qa", "automation", "mobile", "backend", "frontend", "full stack"],
+  },
+};
+
+const DEMAND_LABELS: Record<string, string> = {
+  fresher: "Fresher jobs",
+  mnc: "MNC jobs",
+  wfh: "Work from home jobs",
+  "walk-in": "Walk-in jobs",
+};
+
 function formatLabel(value: string): string {
   return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function cityMatches(jobLoc: string, filterLoc: string): boolean {
+  const jl = jobLoc.toLowerCase();
+  const fl = filterLoc.toLowerCase().trim();
+  if (!fl) return true;
+  if (fl === "bangalore" || fl === "bengaluru") {
+    return jl.includes("bengaluru") || jl.includes("bangalore");
+  }
+  if (fl === "delhi" || fl === "delhi ncr") {
+    return jl.includes("delhi") || jl.includes("ncr") || jl.includes("noida") || jl.includes("gurgaon") || jl.includes("gurugram");
+  }
+  return jl.includes(fl);
 }
 
 export interface JobsListPageProps {
@@ -40,9 +100,12 @@ function JobsPageInner({
   const { user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialQ = searchParams.get("q") || "";
-  const initialCity = searchParams.get("city") || defaultCity;
-  const initialMode = searchParams.get("work_mode") || defaultMode;
+  const urlQ = searchParams.get("q") || "";
+  const urlCity = searchParams.get("city") || defaultCity;
+  const urlMode = searchParams.get("work_mode") || defaultMode;
+  const urlEmpType = searchParams.get("employment_type") || "";
+  const urlCategory = (searchParams.get("category") || "").toLowerCase();
+  const urlDemand = (searchParams.get("demand") || "").toLowerCase();
 
   const [liveJobs, setLiveJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,18 +113,41 @@ function JobsPageInner({
   const [savedNotice, setSavedNotice] = useState("");
 
   // Search bar input drafts
-  const [searchInput, setSearchInput] = useState(initialQ);
-  const [cityInput, setCityInput] = useState(initialCity);
+  const [searchInput, setSearchInput] = useState(urlQ);
+  const [cityInput, setCityInput] = useState(urlCity);
 
   // Active facet filters
-  const [activeQuery, setActiveQuery] = useState(initialQ);
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
-    initialMode ? [formatLabel(initialMode)] : []
-  );
+  const [activeQuery, setActiveQuery] = useState(urlQ);
+  const [activeCategory, setActiveCategory] = useState(urlCategory);
+  const [activeDemand, setActiveDemand] = useState(urlDemand);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() => {
+    const init: string[] = [];
+    if (urlMode) init.push(formatLabel(urlMode));
+    if (urlEmpType) init.push(formatLabel(urlEmpType));
+    return init;
+  });
   const [selectedLocations, setSelectedLocations] = useState<string[]>(() =>
-    initialCity ? [initialCity] : []
+    urlCity ? [urlCity] : []
   );
   const [page, setPage] = useState(1);
+
+  // Keep filter state synchronized when navigating between navbar Jobs dropdown links
+  const paramsKey = searchParams.toString();
+  const [lastParamsKey, setLastParamsKey] = useState(paramsKey);
+  if (paramsKey !== lastParamsKey) {
+    setLastParamsKey(paramsKey);
+    setSearchInput(urlQ);
+    setActiveQuery(urlQ);
+    setCityInput(urlCity);
+    setActiveCategory(urlCategory);
+    setActiveDemand(urlDemand);
+    const nextCats: string[] = [];
+    if (urlMode) nextCats.push(formatLabel(urlMode));
+    if (urlEmpType) nextCats.push(formatLabel(urlEmpType));
+    setSelectedCategories(nextCats);
+    setSelectedLocations(urlCity ? [urlCity] : []);
+    setPage(1);
+  }
 
   const loadJobs = useCallback(async () => {
     setError("");
@@ -108,9 +194,17 @@ function JobsPageInner({
 
   // Sync URL query params softly for shareability
   const syncUrl = useCallback(
-    (qVal: string, cats: string[], locs: string[]) => {
+    (
+      qVal: string,
+      cats: string[],
+      locs: string[],
+      catKey: string,
+      demandKey: string
+    ) => {
       const params = new URLSearchParams();
       if (qVal.trim()) params.set("q", qVal.trim());
+      if (catKey) params.set("category", catKey);
+      if (demandKey) params.set("demand", demandKey);
       if (locs.length === 1) params.set("city", locs[0]);
       const modeMatches = cats.filter((c) =>
         ["Remote", "Hybrid", "Onsite"].includes(c)
@@ -118,22 +212,27 @@ function JobsPageInner({
       if (modeMatches.length === 1) {
         params.set("work_mode", modeMatches[0].toLowerCase());
       }
+      const empMatches = cats.filter((c) =>
+        ["Full Time", "Part Time", "Internship", "Contract"].includes(c)
+      );
+      if (empMatches.length === 1) {
+        params.set("employment_type", empMatches[0].toLowerCase().replace(" ", "_"));
+      }
       const qs = params.toString();
+      const nextKey = params.toString();
+      setLastParamsKey(nextKey);
       router.replace(qs ? `/jobs?${qs}` : "/jobs", { scroll: false });
     },
     [router]
   );
 
-  // Merge real live jobs first + preview listings so the 3x3 grid & pagination are richly populated
-  const isShowingPreview = liveJobs.length < JOBS_PER_PAGE * 2;
-  const allJobs: PreviewJob[] = useMemo(() => {
-    const decoratedLive: PreviewJob[] = liveJobs.map((j, i) => {
+  // Decorate live verified jobs from Supabase with badge color palettes
+  const allJobs = useMemo(() => {
+    return liveJobs.map((j, i) => {
       const pal = BADGE_PALETTES[i % BADGE_PALETTES.length];
       return { ...j, badgeBg: pal.bg, badgeColor: pal.color };
     });
-    if (!isShowingPreview) return decoratedLive;
-    return [...decoratedLive, ...PREVIEW_SAMPLE_JOBS];
-  }, [liveJobs, isShowingPreview]);
+  }, [liveJobs]);
 
   // Derive category & location facet counts dynamically from displayed jobs
   const categoryOptions = useMemo(() => {
@@ -161,11 +260,38 @@ function JobsPageInner({
 
   const filteredJobs = useMemo(() => {
     const q = activeQuery.trim().toLowerCase();
+    const catMeta = activeCategory ? CATEGORY_META[activeCategory] : null;
     return allJobs.filter((j) => {
-      if (q) {
-        const hay = `${j.title} ${j.company_name} ${j.description} ${(j.required_skills || []).join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      const hay = `${j.title} ${j.company_name} ${j.description} ${j.responsibilities || ""} ${(j.required_skills || []).join(" ")} ${(j.preferred_skills || []).join(" ")}`.toLowerCase();
+      if (q && !hay.includes(q)) return false;
+
+      if (catMeta && !catMeta.keywords.some((kw) => hay.includes(kw))) {
+        return false;
       }
+
+      if (activeDemand === "fresher") {
+        const exp = typeof j.experience_min_months === "number" ? j.experience_min_months : 0;
+        const isFresher =
+          exp <= 6 ||
+          j.employment_type === "internship" ||
+          hay.includes("fresher") ||
+          hay.includes("entry") ||
+          hay.includes("intern");
+        if (!isFresher) return false;
+      } else if (activeDemand === "mnc") {
+        const mncHint =
+          /(global|enterprise|systems|corp|labs|technologies|solutions|digital|international|ventures|analytics)/i.test(
+            `${j.company_name} ${j.description}`
+          );
+        if (!(j.company_verified && mncHint)) return false;
+      } else if (activeDemand === "wfh") {
+        if (j.work_mode !== "remote") return false;
+      } else if (activeDemand === "walk-in") {
+        if (j.work_mode !== "onsite" && !hay.includes("walk-in") && !hay.includes("walk in")) {
+          return false;
+        }
+      }
+
       if (selectedCategories.length > 0) {
         const jobTags = new Set([
           formatLabel(j.employment_type || "full_time"),
@@ -174,12 +300,12 @@ function JobsPageInner({
         if (!selectedCategories.some((c) => jobTags.has(c))) return false;
       }
       if (selectedLocations.length > 0) {
-        const loc = (j.city || j.country || "").trim().toLowerCase();
-        if (!selectedLocations.some((l) => l.toLowerCase() === loc)) return false;
+        const loc = (j.city || j.country || "").trim();
+        if (!selectedLocations.some((l) => cityMatches(loc, l))) return false;
       }
       return true;
     });
-  }, [allJobs, activeQuery, selectedCategories, selectedLocations]);
+  }, [allJobs, activeQuery, activeCategory, activeDemand, selectedCategories, selectedLocations]);
 
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / JOBS_PER_PAGE));
   const currentPage = Math.min(page, totalPages);
@@ -195,7 +321,7 @@ function JobsPageInner({
     setActiveQuery(nextQ);
     setSelectedLocations(nextLocs);
     setPage(1);
-    syncUrl(nextQ, selectedCategories, nextLocs);
+    syncUrl(nextQ, selectedCategories, nextLocs, activeCategory, activeDemand);
   }
 
   function toggleCategory(label: string) {
@@ -204,7 +330,7 @@ function JobsPageInner({
       : [...selectedCategories, label];
     setSelectedCategories(next);
     setPage(1);
-    syncUrl(activeQuery, next, selectedLocations);
+    syncUrl(activeQuery, next, selectedLocations, activeCategory, activeDemand);
   }
 
   function toggleLocation(loc: string) {
@@ -214,17 +340,19 @@ function JobsPageInner({
     setSelectedLocations(next);
     setCityInput(next.length === 1 ? next[0] : "");
     setPage(1);
-    syncUrl(activeQuery, selectedCategories, next);
+    syncUrl(activeQuery, selectedCategories, next, activeCategory, activeDemand);
   }
 
   function clearAllFilters() {
     setSearchInput("");
     setCityInput("");
     setActiveQuery("");
+    setActiveCategory("");
+    setActiveDemand("");
     setSelectedCategories([]);
     setSelectedLocations([]);
     setPage(1);
-    syncUrl("", [], []);
+    syncUrl("", [], [], "", "");
   }
 
   function changePage(nextPage: number) {
@@ -250,8 +378,20 @@ function JobsPageInner({
   }
 
   const hasFilters = Boolean(
-    activeQuery || selectedCategories.length > 0 || selectedLocations.length > 0
+    activeQuery ||
+      activeCategory ||
+      activeDemand ||
+      selectedCategories.length > 0 ||
+      selectedLocations.length > 0
   );
+
+  const dynamicHeading = activeCategory
+    ? CATEGORY_META[activeCategory]?.label || pageHeading
+    : activeDemand
+      ? DEMAND_LABELS[activeDemand] || pageHeading
+      : selectedLocations.length === 1
+        ? `Jobs in ${selectedLocations[0]}`
+        : pageHeading;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -287,7 +427,7 @@ function JobsPageInner({
         </button>
       </form>
 
-      {/* Main 2-Column Layout — exact match to homepage Latest jobs section */}
+      {/* Main 2-Column Layout */}
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Left Filter Sidebar */}
         <aside className="space-y-7 lg:col-span-3">
@@ -303,11 +443,37 @@ function JobsPageInner({
                       setActiveQuery("");
                       setSearchInput("");
                       setPage(1);
-                      syncUrl("", selectedCategories, selectedLocations);
+                      syncUrl("", selectedCategories, selectedLocations, activeCategory, activeDemand);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#CFE0FF] bg-[#EEF4FF] px-3 py-1 text-xs font-medium text-[#0A65CC]"
                   >
                     {activeQuery} <X className="h-3 w-3" />
+                  </button>
+                )}
+                {activeCategory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory("");
+                      setPage(1);
+                      syncUrl(activeQuery, selectedCategories, selectedLocations, "", activeDemand);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#CFE0FF] bg-[#EEF4FF] px-3 py-1 text-xs font-medium text-[#0A65CC]"
+                  >
+                    {CATEGORY_META[activeCategory]?.label || activeCategory} <X className="h-3 w-3" />
+                  </button>
+                )}
+                {activeDemand && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveDemand("");
+                      setPage(1);
+                      syncUrl(activeQuery, selectedCategories, selectedLocations, activeCategory, "");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#CFE0FF] bg-[#EEF4FF] px-3 py-1 text-xs font-medium text-[#0A65CC]"
+                  >
+                    {DEMAND_LABELS[activeDemand] || activeDemand} <X className="h-3 w-3" />
                   </button>
                 )}
                 {selectedCategories.map((cat) => (
@@ -381,9 +547,7 @@ function JobsPageInner({
               <h3 className="text-sm font-bold text-[#18191C]">Search by Location</h3>
               <div className="mt-3 space-y-2.5">
                 {locationOptions.map(([loc, count]) => {
-                  const checked = selectedLocations.some(
-                    (l) => l.toLowerCase() === loc.toLowerCase()
-                  );
+                  const checked = selectedLocations.some((l) => cityMatches(loc, l));
                   return (
                     <label
                       key={loc}
@@ -411,7 +575,7 @@ function JobsPageInner({
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[#18191C] sm:text-[28px]">
-                {pageHeading}
+                {dynamicHeading}
               </h1>
               <p className="mt-1 text-sm text-[#5E6670]">
                 {loading ? "Loading verified positions…" : pageSubtitle}
@@ -466,10 +630,10 @@ function JobsPageInner({
                   </button>
                 )}
                 <Link
-                  href="/ai/resumes"
+                  href="/jobs"
                   className="rounded-[6px] bg-[#0A65CC] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0852A6]"
                 >
-                  Open Resume Studio
+                  View All Jobs
                 </Link>
               </div>
             </div>
@@ -478,8 +642,8 @@ function JobsPageInner({
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {pagedJobs.map((job, idx) => {
                   const palette = BADGE_PALETTES[idx % BADGE_PALETTES.length];
-                  const targetHref = job.isPreview ? "/jobs" : `/jobs/${job.slug || job.id}`;
-                  const applyHref = job.isPreview ? "/jobs" : `${targetHref}#apply-section`;
+                  const targetHref = `/jobs/${job.slug || job.id}`;
+                  const applyHref = `${targetHref}#apply-section`;
                   return (
                     <article
                       key={job.id}
@@ -496,30 +660,24 @@ function JobsPageInner({
                           >
                             {(job.company_name || "M")[0]?.toUpperCase()}
                           </div>
-                          {job.isPreview ? (
-                            <span className="rounded-[4px] bg-[#F5F6F8] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#767F8C]">
-                              Preview
-                            </span>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              {job.company_verified && (
-                                <span
-                                  title="Verified employer"
-                                  className="inline-flex items-center text-[#0A65CC]"
-                                >
-                                  <BadgeCheck className="h-4 w-4" />
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => void handleSave(job.id)}
-                                aria-label="Save position"
-                                className="rounded-[4px] p-1 text-[#767F8C] transition hover:bg-[#E7F0FA] hover:text-[#0A65CC]"
+                          <div className="flex items-center gap-1.5">
+                            {job.company_verified && (
+                              <span
+                                title="Verified employer"
+                                className="inline-flex items-center text-[#0A65CC]"
                               >
-                                <Bookmark className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
+                                <BadgeCheck className="h-4 w-4" />
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleSave(job.id)}
+                              aria-label="Save position"
+                              className="rounded-[4px] p-1 text-[#767F8C] transition hover:bg-[#E7F0FA] hover:text-[#0A65CC]"
+                            >
+                              <Bookmark className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
 
                         <h2 className="mt-4 line-clamp-1 text-[15px] font-bold text-[#18191C]">
@@ -604,12 +762,6 @@ function JobsPageInner({
                     <ChevronRight className="h-4 w-4" />
                   </button>
                 </nav>
-              )}
-
-              {isShowingPreview && (
-                <p className="mt-6 text-center text-[11px] text-[#767F8C]">
-                  Preview layout mode: sample listings tagged &ldquo;Preview&rdquo; are shown locally so you can review the 3×3 grid, filters, and pagination without modifying the database.
-                </p>
               )}
             </>
           )}

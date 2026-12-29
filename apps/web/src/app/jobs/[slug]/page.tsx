@@ -250,8 +250,8 @@ export default function JobDetailPage() {
         </div>
 
         {/* Reference-Style Job Header */}
-        <header className="mt-5 pb-7 border-b border-[#E4E5E8]">
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#18191C] sm:text-4xl">
+        <header className="mt-5 pb-7 border-b border-[#E4E5E8] min-w-0">
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#18191C] sm:text-4xl [overflow-wrap:anywhere]">
             {job.title}
           </h1>
 
@@ -308,24 +308,24 @@ export default function JobDetailPage() {
         {/* Main 2-Column Reference Layout */}
         <div className="mt-7 grid items-start gap-6 lg:grid-cols-12">
           {/* Left Main Content Card (8 cols) */}
-          <div className="rounded-xl border border-[#E4E5E8] bg-white p-6 sm:p-8 lg:col-span-8 divide-y divide-[#EDEFF5]">
+          <div className="min-w-0 overflow-hidden rounded-xl border border-[#E4E5E8] bg-white p-6 sm:p-8 lg:col-span-8 divide-y divide-[#EDEFF5]">
             {/* About the role */}
-            <section className="pb-7">
+            <section className="pb-7 min-w-0">
               <h2 className="text-lg font-bold text-[#18191C]">About the role</h2>
-              <p className="mt-3 whitespace-pre-line text-sm leading-[1.75] text-[#474D6A]">
+              <p className="mt-3 whitespace-pre-line break-words [overflow-wrap:anywhere] text-sm leading-[1.75] text-[#474D6A]">
                 {job.description}
               </p>
             </section>
 
             {/* What you'll do */}
             {respBullets.length > 0 && (
-              <section className="py-7">
+              <section className="py-7 min-w-0">
                 <h2 className="text-lg font-bold text-[#18191C]">What you&apos;ll do</h2>
                 <ul className="mt-3.5 space-y-2.5 text-sm leading-relaxed text-[#474D6A]">
                   {respBullets.map((line, i) => (
-                    <li key={i} className="flex items-start gap-2.5">
+                    <li key={i} className="flex min-w-0 items-start gap-2.5">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0A65CC]" />
-                      <span>{line}</span>
+                      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{line}</span>
                     </li>
                   ))}
                 </ul>
@@ -333,13 +333,13 @@ export default function JobDetailPage() {
             )}
 
             {/* What we're looking for */}
-            <section className="py-7">
+            <section className="py-7 min-w-0">
               <h2 className="text-lg font-bold text-[#18191C]">What we&apos;re looking for</h2>
               <ul className="mt-3.5 space-y-2.5 text-sm leading-relaxed text-[#474D6A]">
                 {job.education_criteria && (
-                  <li className="flex items-start gap-2.5">
+                  <li className="flex min-w-0 items-start gap-2.5">
                     <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0A65CC]" />
-                    <span>{job.education_criteria}</span>
+                    <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{job.education_criteria}</span>
                   </li>
                 )}
                 {minCgpa && (

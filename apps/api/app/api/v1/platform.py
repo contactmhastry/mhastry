@@ -9,9 +9,18 @@ from app.core.database import get_db
 from app.integrations.email import get_preference
 from app.integrations.llm import chat_json
 from app.models.entities import (
+    Application,
+    ApplicationEvent,
+    DirectConversationMember,
+    Job,
+    Message,
     MockInterviewSession,
     Notification,
     NotificationPreference,
+    Opportunity,
+    OpportunityApplication,
+    Organization,
+    OrganizationMember,
     Profile,
     StudentProfile,
     SupportTicket,
@@ -85,6 +94,123 @@ def delete_notification(notification_id: str, user: Profile = Depends(get_curren
     db.delete(n)
     db.commit()
     return {"deleted": True, "id": notification_id}
+
+
+@router.get("/recruiter-messages")
+def list_recruiter_messages(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Return messages sent to the signed-in candidate from recruiters:
+    - Job application stage/reply notes authored by recruiters
+    - Opportunity/program recruiter notes
+    - Direct messages exchanged in conversations involving recruiters
+    """
+    items: list[dict] = []
+
+    # 1. Recruiter notes/replies on job applications
+    app_events = (
+        db.query(ApplicationEvent, Application, Job)
+        .join(Application, ApplicationEvent.application_id == Application.id)
+        .join(Job, Application.job_id == Job.id)
+        .filter(Application.user_id == user.id, ApplicationEvent.source == "recruiter")
+        .order_by(ApplicationEvent.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    for ev, app_row, job in app_events:
+        org = db.get(Organization, job.organization_id)
+        actor = db.get(Profile, ev.actor_user_id) if ev.actor_user_id else None
+        note_text = (ev.note or "").strip()
+        if not note_text and not ev.new_status:
+            continue
+        items.append({
+            "id": f"job-event-{ev.id}",
+            "kind": "job",
+            "title": job.title,
+            "company_name": org.name if org else "Employer",
+            "sender_name": actor.full_name if actor else "Recruiter",
+            "status": ev.new_status or app_row.status,
+            "message": note_text or f"Application moved to {(ev.new_status or app_row.status).replace('_', ' ')}.",
+            "created_at": ev.created_at.isoformat(),
+            "action_url": "/dashboard/applications",
+            "conversation_id": None,
+        })
+
+    # 2. Recruiter notes on opportunity/program applications
+    opp_apps = (
+        db.query(OpportunityApplication, Opportunity)
+        .join(Opportunity, OpportunityApplication.opportunity_id == Opportunity.id)
+        .filter(
+            OpportunityApplication.user_id == user.id,
+            OpportunityApplication.recruiter_note.isnot(None),
+        )
+        .order_by(OpportunityApplication.updated_at.desc())
+        .limit(100)
+        .all()
+    )
+    for oa, opp in opp_apps:
+        note_text = (oa.recruiter_note or "").strip()
+        if not note_text:
+            continue
+        items.append({
+            "id": f"opp-note-{oa.id}",
+            "kind": "opportunity",
+            "title": opp.title,
+            "company_name": opp.organizer,
+            "sender_name": opp.organizer,
+            "status": oa.status,
+            "message": note_text,
+            "created_at": (oa.updated_at or oa.created_at).isoformat(),
+            "action_url": "/dashboard/applications",
+            "conversation_id": None,
+        })
+
+    # 3. Direct message conversations involving at least one recruiter / employer / admin
+    my_conv_ids = [
+        m.conversation_id
+        for m in db.query(DirectConversationMember).filter_by(user_id=user.id).all()
+    ]
+    for conv_id in my_conv_ids:
+        others = (
+            db.query(DirectConversationMember)
+            .filter(
+                DirectConversationMember.conversation_id == conv_id,
+                DirectConversationMember.user_id != user.id,
+            )
+            .all()
+        )
+        recruiter_other = None
+        for o in others:
+            prof = db.get(Profile, o.user_id)
+            if prof and prof.account_type in {"recruiter", "employer_admin", "admin"}:
+                recruiter_other = prof
+                break
+        if not recruiter_other:
+            continue
+        org_mem = db.query(OrganizationMember).filter_by(user_id=recruiter_other.id).first()
+        org = db.get(Organization, org_mem.organization_id) if org_mem else None
+        latest_msg = (
+            db.query(Message)
+            .filter_by(conversation_id=conv_id)
+            .order_by(Message.created_at.desc())
+            .first()
+        )
+        if not latest_msg:
+            continue
+        sender_prof = db.get(Profile, latest_msg.sender_id)
+        items.append({
+            "id": f"dm-{conv_id}",
+            "kind": "direct",
+            "title": f"Conversation with {recruiter_other.full_name}",
+            "company_name": org.name if org else "Employer",
+            "sender_name": sender_prof.full_name if sender_prof else recruiter_other.full_name,
+            "status": None,
+            "message": latest_msg.body,
+            "created_at": latest_msg.created_at.isoformat(),
+            "action_url": "/messages",
+            "conversation_id": conv_id,
+        })
+
+    items.sort(key=lambda x: x["created_at"], reverse=True)
+    return items
 
 
 @router.get("/interviews/questions")

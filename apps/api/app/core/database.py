@@ -92,7 +92,7 @@ if is_sqlite:
         cursor.execute("PRAGMA foreign_keys=ON;")
         cursor.close()
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+SessionLocal_SQL = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 # Read replica session (if configured)
 ReadReplicaSessionLocal = None
@@ -100,8 +100,22 @@ if read_replica_engine:
     ReadReplicaSessionLocal = sessionmaker(bind=read_replica_engine, autoflush=False, expire_on_commit=False)
 
 
+def is_mongodb_active() -> bool:
+    """Return True when MONGODB_URI is configured as the primary database."""
+    return bool((settings.mongodb_uri or "").strip())
+
+
+def SessionLocal():
+    """Return a MongoDB Atlas session when MONGODB_URI is configured, else SQLAlchemy session."""
+    if is_mongodb_active():
+        from app.core.mongo import get_mongo_db
+        from app.core.mongo_session import MongoSession
+        return MongoSession(get_mongo_db())
+    return SessionLocal_SQL()
+
+
 def get_db():
-    """Get a database session (primary/replica routing happens via custom session if needed)."""
+    """Get a database session routed to MongoDB Atlas (primary) or SQLAlchemy fallback."""
     db = SessionLocal()
     try:
         yield db
@@ -110,8 +124,10 @@ def get_db():
 
 
 def get_read_db():
-    """Get a read-only database session from replica if configured, otherwise primary."""
-    if ReadReplicaSessionLocal:
+    """Get a read-only database session."""
+    if is_mongodb_active():
+        db = SessionLocal()
+    elif ReadReplicaSessionLocal:
         db = ReadReplicaSessionLocal()
     else:
         db = SessionLocal()

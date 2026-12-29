@@ -2,12 +2,12 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   ArrowRight,
   ArrowUp,
   BadgeCheck,
-  Bell,
+  Bookmark,
   ChevronDown,
   LayoutDashboard,
   Lock,
@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { BrandLogo } from "@/components/BrandLogo";
+import { NotificationBell } from "@/components/NotificationBell";
 import { isAdminAccount, isRecruiterAccount } from "@/lib/api";
 
 interface NavDropdownItem {
@@ -30,20 +31,27 @@ interface NavDropdownItem {
   href: string;
 }
 
+interface NavMenuColumn {
+  heading: string;
+  items: NavDropdownItem[];
+}
+
 interface NavGroup {
   label: string;
   href: string;
   highlight?: boolean;
+  locked?: boolean;
   items?: NavDropdownItem[];
+  columns?: NavMenuColumn[];
 }
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const recruiterMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,8 +61,15 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         setProfileMenuOpen(false);
       }
     }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setProfileMenuOpen(false);
+    }
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
   }, [profileMenuOpen]);
 
   const isRecruiter = isRecruiterAccount(user);
@@ -82,6 +97,41 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     {
       label: "Jobs",
       href: "/jobs",
+      columns: [
+        {
+          heading: "Popular categories",
+          items: [
+            { label: "IT jobs", href: "/jobs?category=it" },
+            { label: "Sales jobs", href: "/jobs?category=sales" },
+            { label: "Marketing jobs", href: "/jobs?category=marketing" },
+            { label: "Data Science jobs", href: "/jobs?category=data-science" },
+            { label: "HR jobs", href: "/jobs?category=hr" },
+            { label: "Engineering jobs", href: "/jobs?category=engineering" },
+          ],
+        },
+        {
+          heading: "Jobs in demand",
+          items: [
+            { label: "Fresher jobs", href: "/jobs?demand=fresher" },
+            { label: "MNC jobs", href: "/jobs?demand=mnc" },
+            { label: "Remote jobs", href: "/jobs?work_mode=remote" },
+            { label: "Work from home jobs", href: "/jobs?work_mode=remote&demand=wfh" },
+            { label: "Walk-in jobs", href: "/jobs?work_mode=onsite&demand=walk-in" },
+            { label: "Part-time jobs", href: "/jobs?employment_type=part_time" },
+          ],
+        },
+        {
+          heading: "Jobs by location",
+          items: [
+            { label: "Jobs in Delhi", href: "/jobs?city=Delhi" },
+            { label: "Jobs in Mumbai", href: "/jobs?city=Mumbai" },
+            { label: "Jobs in Bangalore", href: "/jobs?city=Bengaluru" },
+            { label: "Jobs in Hyderabad", href: "/jobs?city=Hyderabad" },
+            { label: "Jobs in Chennai", href: "/jobs?city=Chennai" },
+            { label: "Jobs in Pune", href: "/jobs?city=Pune" },
+          ],
+        },
+      ],
     },
     {
       label: "Opportunities",
@@ -101,30 +151,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     {
       label: "MHAstry AI",
       href: "/ai",
-      highlight: true,
-      items: [
-        { label: "AI Workspace", desc: "Unified career & technical guidance", href: "/ai" },
-        { label: "Resume Studio", desc: "ATS-optimized PDF & Word resumes", href: "/ai/resumes" },
-        { label: "Cover Letters", desc: "Role-specific cover letters", href: "/ai/cover-letters" },
-        { label: "Assessments", desc: "Structured practice evaluations", href: "/ai/exams" },
-        { label: "Study Plans", desc: "Guided preparation roadmaps", href: "/ai/learning" },
-        { label: "Memory", desc: "Saved career preferences", href: "/ai/memory" },
-      ],
+      locked: true,
     },
-    ...(user && !isAdmin
-      ? [
-          {
-            label: "My Hub",
-            href: "/dashboard",
-            items: [
-              { label: "Profile & Skills", desc: "Manage your candidate profile", href: "/dashboard" },
-              { label: "My Resumes", desc: "Uploaded & tailored resumes", href: "/dashboard/resumes" },
-              { label: "Applications", desc: "Track live status & updates", href: "/dashboard/applications" },
-              { label: "Saved Jobs", desc: "Bookmarked verified positions", href: "/dashboard/saved" },
-            ],
-          },
-        ]
-      : []),
   ];
 
   const activeNavGroups = studentNavGroups;
@@ -133,16 +161,25 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     ? [{ label: "Admin Console", href: "/admin" }]
     : [
         { label: "Profile & Skills", href: "/dashboard" },
-        { label: "My Resumes", href: "/dashboard/resumes" },
         { label: "Applications", href: "/dashboard/applications" },
-        { label: "Saved Jobs", href: "/dashboard/saved" },
       ];
 
   async function handleLogout() {
+    setLoggingOut(true);
     setProfileMenuOpen(false);
     setMobileOpen(false);
-    await logout();
-    router.push(useRecruiterShell ? "/recruiter/login" : "/");
+    await logout({ redirectTo: "/" });
+  }
+
+  if (loggingOut) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <div className="flex flex-col items-center gap-3 text-sm font-medium text-[#5E6670]">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#E4E5E8] border-t-[#0A65CC]" />
+          <span>Signing out…</span>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -215,7 +252,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         className="sticky top-0 z-40 border-b border-[#E4E5E8] bg-white text-[#18191C] transition-colors"
         onMouseLeave={() => {
           setOpenMenu(null);
-          setProfileMenuOpen(false);
         }}
       >
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-6 lg:px-8">
@@ -235,11 +271,31 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                       (group.href !== "/" && pathname.startsWith(`${group.href}/`));
                 const isOpen = openMenu === group.label;
 
+                if (group.locked) {
+                  return (
+                    <div key={group.label} className="group relative">
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        title="Coming in next version"
+                        className="relative inline-flex cursor-not-allowed items-center gap-1.5 whitespace-nowrap px-3 py-5 text-[13.5px] font-semibold text-[#94A3B8]"
+                      >
+                        <Lock className="h-3.5 w-3.5 text-[#94A3B8]" strokeWidth={2.2} />
+                        <span>{group.label}</span>
+                      </button>
+                      <span className="pointer-events-none absolute left-1/2 top-full z-50 -translate-x-1/2 whitespace-nowrap rounded-md bg-[#18191C] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100">
+                        Coming in next version
+                      </span>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={group.label}
                     className="relative"
-                    onMouseEnter={() => group.items && setOpenMenu(group.label)}
+                    onMouseEnter={() => (group.items || group.columns) && setOpenMenu(group.label)}
                     onMouseLeave={() => setOpenMenu(null)}
                   >
                     <Link
@@ -253,16 +309,49 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                     >
                       {group.highlight && <Sparkles className="h-3.5 w-3.5 text-[#E0B03C]" />}
                       <span>{group.label}</span>
-                      {group.items && (
+                      {(group.items || group.columns) && (
                         <ChevronDown
                           className={`h-3.5 w-3.5 transition-transform ${
-                            isOpen ? "rotate-180 text-[#275DF5]" : "text-[#717B9E]"
+                            isOpen ? "rotate-180 text-[#0A65CC]" : "text-[#717B9E]"
                           }`}
                         />
                       )}
                     </Link>
 
-                    {/* Hover Dropdown Panel */}
+                    {/* 3-Column Mega Dropdown Panel (Jobs) */}
+                    {group.columns && isOpen && (
+                      <div className="absolute left-0 top-full z-50 w-[620px] rounded-2xl border border-[#E7E7F1] bg-white p-6 text-[#18191C] shadow-[0_18px_48px_rgba(18,18,36,0.14)]">
+                        <div className="grid grid-cols-3 divide-x divide-[#E7E7F1]">
+                          {group.columns.map((col, colIdx) => (
+                            <div
+                              key={col.heading}
+                              className={
+                                colIdx === 0 ? "pr-5" : colIdx === 1 ? "px-5" : "pl-5"
+                              }
+                            >
+                              <p className="mb-3 text-[13.5px] font-bold text-[#121224]">
+                                {col.heading}
+                              </p>
+                              <ul className="space-y-2">
+                                {col.items.map((sub) => (
+                                  <li key={`${col.heading}-${sub.label}`}>
+                                    <Link
+                                      href={sub.href}
+                                      onClick={() => setOpenMenu(null)}
+                                      className="block text-[13px] font-normal text-[#474D6A] transition hover:text-[#0A65CC]"
+                                    >
+                                      {sub.label}
+                                    </Link>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Standard Hover Dropdown Panel */}
                     {group.items && isOpen && (
                       <div className="absolute left-0 top-full w-64 rounded-2xl border border-[#E7E7F1] bg-white p-2 text-[#121224] shadow-[0_14px_36px_rgba(18,18,36,0.14)]">
                         {group.items.map((sub) => (
@@ -299,43 +388,70 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             )}
 
             {loading ? (
-              <div className="h-9 w-36 animate-pulse rounded-full bg-slate-100" />
+              <div className="h-9 w-40 animate-pulse rounded-lg bg-slate-100" />
             ) : user ? (
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
                 {!user.email_verified && (
                   <Link
                     href="/verify-email"
-                    className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                    className="mr-1 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
                   >
                     Verify Email
                   </Link>
                 )}
 
+                {/* Saved Jobs (Bookmark) */}
                 <Link
-                  href={isAdmin ? "/admin" : "/dashboard/applications"}
-                  aria-label="Updates"
-                  title="Applications"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#E7E7F1] text-[#474D6A] transition hover:border-[#275DF5] hover:bg-[#F1F5FF] hover:text-[#275DF5]"
+                  href="/dashboard/saved"
+                  aria-label="Saved Jobs"
+                  title="Saved Jobs"
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                    pathname === "/dashboard/saved"
+                      ? "bg-[#E7F0FA] text-[#0A65CC]"
+                      : "text-[#2D2D2D] hover:bg-[#F3F4F6] hover:text-[#0A65CC]"
+                  }`}
                 >
-                  <Bell className="h-4 w-4" />
+                  <Bookmark className="h-[19px] w-[19px]" fill="currentColor" strokeWidth={1.5} />
                 </Link>
 
-                {/* Profile Dropdown */}
-                <div
-                  className="relative"
-                  onMouseEnter={() => setProfileMenuOpen(true)}
-                  onMouseLeave={() => setProfileMenuOpen(false)}
+                {/* Messages from Recruiters */}
+                <Link
+                  href="/messages"
+                  aria-label="Messages"
+                  title="Messages from Recruiters"
+                  className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                    pathname === "/messages"
+                      ? "bg-[#E7F0FA] text-[#0A65CC]"
+                      : "text-[#2D2D2D] hover:bg-[#F3F4F6] hover:text-[#0A65CC]"
+                  }`}
                 >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-[20px] w-[20px]"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 6v2h10V9H7Zm0 4v2h7v-2H7Z" />
+                  </svg>
+                </Link>
+
+                {/* Notifications Bell Dropdown */}
+                <NotificationBell />
+
+                {/* Profile Icon Dropdown (click only) */}
+                <div className="relative" ref={recruiterMenuRef}>
                   <button
                     type="button"
+                    aria-label="Profile menu"
+                    aria-expanded={profileMenuOpen}
                     onClick={() => setProfileMenuOpen((v) => !v)}
-                    className="inline-flex items-center gap-2 rounded-full border border-[#E7E7F1] bg-white py-1 pl-1.5 pr-3 text-xs font-bold text-[#121224] transition hover:border-[#275DF5]"
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                      profileMenuOpen
+                        ? "bg-[#E7F0FA] text-[#0A65CC]"
+                        : "text-[#2D2D2D] hover:bg-[#F3F4F6] hover:text-[#0A65CC]"
+                    }`}
                   >
-                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#275DF5] text-xs font-extrabold text-white">
-                      {(user.full_name || "U")[0]?.toUpperCase()}
-                    </span>
-                    <span className="max-w-[110px] truncate">{user.full_name}</span>
-                    <ChevronDown className="h-3.5 w-3.5 text-[#717B9E]" />
+                    <User className="h-[20px] w-[20px]" fill="currentColor" strokeWidth={1.5} />
                   </button>
 
                   {profileMenuOpen && (
@@ -373,6 +489,15 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                     </div>
                   )}
                 </div>
+
+                {/* Divider + Employers / Post Job */}
+                <span className="mx-2 h-6 w-px bg-[#D4D2D0]" aria-hidden="true" />
+                <Link
+                  href="/recruiter/login"
+                  className="whitespace-nowrap text-[13.5px] font-medium text-[#2D2D2D] transition hover:text-[#0A65CC]"
+                >
+                  Employers / Post Job
+                </Link>
               </div>
             ) : (
               <div className="flex items-center gap-2.5">
@@ -388,19 +513,29 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 >
                   Register
                 </Link>
+                <span className="mx-1.5 h-6 w-px bg-[#D4D2D0]" aria-hidden="true" />
+                <Link
+                  href="/recruiter/login"
+                  className="whitespace-nowrap text-[13.5px] font-medium text-[#2D2D2D] transition hover:text-[#0A65CC]"
+                >
+                  Employers / Post Job
+                </Link>
               </div>
             )}
           </div>
 
-          {/* Mobile Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex items-center justify-center rounded-full border border-[#E7E7F1] p-2 text-[#121224] md:hidden"
-            aria-label="Toggle navigation menu"
-          >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          {/* Mobile Notification + Menu Toggle */}
+          <div className="flex items-center gap-2 md:hidden">
+            {user && <NotificationBell />}
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className="inline-flex items-center justify-center rounded-full border border-[#E7E7F1] p-2 text-[#121224]"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
 
         {/* Mobile Drawer */}
@@ -409,14 +544,50 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <div className="flex flex-col gap-3">
               {activeNavGroups.map((group) => (
                 <div key={group.label} className="space-y-1">
-                  <Link
-                    href={group.href}
-                    onClick={() => setMobileOpen(false)}
-                    className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-extrabold hover:bg-[#F1F5FF]"
-                  >
-                    {group.highlight && <Sparkles className="h-4 w-4 text-[#E0B03C]" />}
-                    {group.label}
-                  </Link>
+                  {group.locked ? (
+                    <div
+                      aria-disabled="true"
+                      className="flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2 text-sm font-extrabold text-[#94A3B8]"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Lock className="h-4 w-4 text-[#94A3B8]" />
+                        {group.label}
+                      </span>
+                      <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-semibold text-[#64748B]">
+                        Next version
+                      </span>
+                    </div>
+                  ) : (
+                    <Link
+                      href={group.href}
+                      onClick={() => setMobileOpen(false)}
+                      className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-extrabold hover:bg-[#F1F5FF]"
+                    >
+                      {group.highlight && <Sparkles className="h-4 w-4 text-[#E0B03C]" />}
+                      {group.label}
+                    </Link>
+                  )}
+                  {group.columns && (
+                    <div className="ml-4 grid grid-cols-1 gap-3 border-l border-[#E7E7F1] pl-3">
+                      {group.columns.map((col) => (
+                        <div key={col.heading}>
+                          <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[#767F8C]">
+                            {col.heading}
+                          </p>
+                          {col.items.map((sub) => (
+                            <Link
+                              key={`${col.heading}-${sub.label}`}
+                              href={sub.href}
+                              onClick={() => setMobileOpen(false)}
+                              className="block rounded-lg px-2 py-1.5 text-xs font-medium text-[#474D6A] hover:bg-[#F7F8FA] hover:text-[#0A65CC]"
+                            >
+                              {sub.label}
+                            </Link>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {group.items && (
                     <div className="ml-4 flex flex-col gap-0.5 border-l border-[#E7E7F1] pl-3">
                       {group.items.slice(0, 4).map((sub) => (
@@ -641,6 +812,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                   <span>Built for Candidates &amp; Verified Employers</span>
                   <button
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
                     className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-white transition hover:border-[#7CB7FF] hover:bg-[#0A65CC]"
                   >

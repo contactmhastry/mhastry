@@ -6,24 +6,16 @@ import {
   BadgeCheck,
   BriefcaseBusiness,
   CheckCircle2,
-  Download,
-  FileText,
   GraduationCap,
   Sparkles,
-  Trash2,
-  Upload,
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import {
-  API_V1,
   apiFetch,
   type ApplicationItem,
-  getStoredToken,
   type JobItem,
   type OpportunityApplicationItem,
-  type ResumeItem,
-  type ResumeVersionItem,
 } from "@/lib/api";
 import { useRealtimeTopics } from "@/lib/realtime";
 
@@ -50,14 +42,12 @@ interface StudentProfileData {
   };
 }
 
-export type CandidateRouteTab = "overview" | "resumes" | "applications" | "saved";
+export type CandidateRouteTab = "overview" | "applications" | "saved";
 
 export default function CandidateDashboardPage({ routeTab = "overview" }: { routeTab?: CandidateRouteTab }) {
   const { user, loading: authLoading } = useAuth();
   const tab = routeTab;
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
-  const [resumes, setResumes] = useState<ResumeItem[]>([]);
-  const [resumeVersions, setResumeVersions] = useState<ResumeVersionItem[]>([]);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [oppApplications, setOppApplications] = useState<OpportunityApplicationItem[]>([]);
   const [savedJobs, setSavedJobs] = useState<JobItem[]>([]);
@@ -80,10 +70,8 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
     if (!user) return;
     setLoading(true);
     try {
-      const [prof, resList, versionsList, appList, oppAppList, savedList] = await Promise.all([
+      const [prof, appList, oppAppList, savedList] = await Promise.all([
         apiFetch<StudentProfileData>("/profiles/me"),
-        apiFetch<ResumeItem[]>("/resumes").catch(() => []),
-        apiFetch<ResumeVersionItem[]>("/resumes/versions").catch(() => []),
         apiFetch<ApplicationItem[]>("/applications").catch(() => []),
         apiFetch<OpportunityApplicationItem[]>("/opportunities/me/applications").catch(() => []),
         apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
@@ -96,8 +84,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
       setBranch(prof.branch || "");
       setGradYear(prof.graduation_year ? String(prof.graduation_year) : "");
       setSkillsCsv((prof.skills || []).join(", "));
-      setResumes(resList);
-      setResumeVersions(versionsList);
       setApplications(appList);
       setOppApplications(oppAppList);
       setSavedJobs(savedList);
@@ -134,10 +120,8 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
     let active = true;
     async function init() {
       try {
-        const [prof, resList, versionsList, appList, oppAppList, savedList] = await Promise.all([
+        const [prof, appList, oppAppList, savedList] = await Promise.all([
           apiFetch<StudentProfileData>("/profiles/me"),
-          apiFetch<ResumeItem[]>("/resumes").catch(() => []),
-          apiFetch<ResumeVersionItem[]>("/resumes/versions").catch(() => []),
           apiFetch<ApplicationItem[]>("/applications").catch(() => []),
           apiFetch<OpportunityApplicationItem[]>("/opportunities/me/applications").catch(() => []),
           apiFetch<JobItem[]>("/saved-jobs").catch(() => []),
@@ -151,8 +135,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
         setBranch(prof.branch || "");
         setGradYear(prof.graduation_year ? String(prof.graduation_year) : "");
         setSkillsCsv((prof.skills || []).join(", "));
-        setResumes(resList);
-        setResumeVersions(versionsList);
         setApplications(appList);
         setOppApplications(oppAppList);
         setSavedJobs(savedList);
@@ -200,31 +182,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
     }
   }
 
-  async function uploadResume(file: File) {
-    setError("");
-    setNotice("");
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("title", file.name.replace(/\.[^.]+$/, ""));
-      form.append("set_default", "true");
-      await apiFetch("/resumes/upload", { method: "POST", body: form });
-      setNotice("Resume uploaded and set as default.");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Resume upload failed.");
-    }
-  }
-
-  async function setDefaultResume(id: string) {
-    try {
-      await apiFetch(`/resumes/${id}/set-default`, { method: "POST" });
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not set default resume.");
-    }
-  }
-
   async function withdrawApp(appId: string) {
     try {
       await apiFetch(`/applications/${appId}/withdraw`, { method: "POST" });
@@ -242,32 +199,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not withdraw program application.");
-    }
-  }
-
-  async function deleteResumeItem(resumeId: string) {
-    if (!window.confirm("Delete this resume? Attached applications will keep their submitted snapshot.")) return;
-    setError("");
-    setNotice("");
-    try {
-      await apiFetch(`/resumes/${resumeId}`, { method: "DELETE" });
-      setNotice("Resume deleted.");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete resume.");
-    }
-  }
-
-  async function deleteResumeVersionItem(versionId: string) {
-    if (!window.confirm("Delete this AI-tailored resume version?")) return;
-    setError("");
-    setNotice("");
-    try {
-      await apiFetch(`/resumes/versions/${versionId}`, { method: "DELETE" });
-      setNotice("Resume version deleted.");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete resume version.");
     }
   }
 
@@ -290,64 +221,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
     }
   }
 
-  async function downloadResume(resumeId: string, fileName: string) {
-    try {
-      const token = getStoredToken();
-      const res = await fetch(`${API_V1}/resumes/${resumeId}/download`, {
-        credentials: "include",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      const ctype = res.headers.get("Content-Type") || "";
-      if (ctype.includes("application/json")) {
-        const data = (await res.json()) as { download_url?: string; file_name?: string };
-        if (data.download_url) {
-          const a = document.createElement("a");
-          a.href = data.download_url;
-          a.target = "_blank";
-          a.rel = "noreferrer";
-          a.download = data.file_name || fileName;
-          a.click();
-          return;
-        }
-      }
-      const cd = res.headers.get("Content-Disposition") || "";
-      const match = cd.match(/filename="?([^"]+)"?/i);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = match?.[1] || fileName;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not download resume.");
-    }
-  }
-
-  async function downloadResumeVersion(versionId: string, format: "html" | "md", template?: string) {
-    try {
-      const token = getStoredToken();
-      const templateParam = template ? `&template=${encodeURIComponent(template)}` : "";
-      const res = await fetch(`${API_V1}/resumes/versions/${versionId}/download?format=${format}${templateParam}`, {
-        credentials: "include",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      const cd = res.headers.get("Content-Disposition") || "";
-      const match = cd.match(/filename="?([^"]+)"?/i);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = match?.[1] || `resume-version.${format}`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not download resume version.");
-    }
-  }
-
   if (authLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-10">
@@ -363,7 +236,7 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
           <GraduationCap className="mx-auto h-10 w-10 text-[#075BCC]" />
           <h1 className="mt-3 text-2xl font-extrabold text-[#061A48]">Candidate Hub</h1>
           <p className="mt-1 text-sm text-[#5A6B8C]">
-            Sign in with your account to manage your profile, resumes, applications, and MHAstry AI.
+            Sign in with your account to manage your profile, applications, saved jobs, and MHAstry AI.
           </p>
           <Link
             href="/login?role=student&next=/dashboard"
@@ -397,7 +270,7 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
           <p className="text-xs text-[#5A6B8C]">
             Profile completion:{" "}
             <strong className="font-mono text-[#075BCC]">{profile?.completion_percent ?? 0}%</strong> ·{" "}
-            {applications.length + oppApplications.length} applications · {resumes.length} resumes
+            {applications.length + oppApplications.length} applications · {savedJobs.length} saved jobs
           </p>
         </div>
 
@@ -424,7 +297,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
         {(
           [
             ["overview", "Profile & Skills", "/dashboard"],
-            ["resumes", `Resumes (${resumes.length})`, "/dashboard/resumes"],
             ["applications", `Applications (${applications.length + oppApplications.length})`, "/dashboard/applications"],
             ["saved", `Saved Jobs (${savedJobs.length})`, "/dashboard/saved"],
           ] as const
@@ -581,147 +453,6 @@ export default function CandidateDashboardPage({ routeTab = "overview" }: { rout
             </button>
           </div>
         </form>
-      ) : tab === "resumes" ? (
-        <div className="mt-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#DCE6F5] bg-white p-6">
-            <div>
-              <h2 className="text-base font-extrabold text-[#061A48]">Resume Vault</h2>
-              <p className="text-xs text-[#5A6B8C]">
-                Upload your resume here, then use the single MHAstry AI to audit, score ATS fit, and tailor versions.
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DCE6F5] bg-[#F8FAFE] px-4 py-2 text-xs font-bold text-[#061A48] hover:bg-[#EFF7FF]">
-                <Upload className="h-3.5 w-3.5 text-[#075BCC]" />
-                Upload PDF/DOCX/TXT
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.txt"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void uploadResume(f);
-                  }}
-                />
-              </label>
-              <Link
-                href="/ai?agent=resume-optimizer&prompt=Audit%20my%20default%20resume%20and%20suggest%20improvements"
-                className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white"
-              >
-                <Sparkles className="h-3.5 w-3.5" /> Review with MHAstry AI
-              </Link>
-            </div>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {resumes.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between rounded-2xl border border-[#DCE6F5] bg-white p-4"
-              >
-                <div className="flex items-center gap-3">
-                  <FileText className="h-5 w-5 text-[#075BCC]" />
-                  <div>
-                    <p className="text-sm font-bold text-[#061A48]">{r.title}</p>
-                    <p className="text-xs text-[#5A6B8C]">{r.file_name}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void downloadResume(r.id, r.file_name)}
-                    className="rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-xs font-semibold text-[#495A7A] hover:text-[#061A48]"
-                  >
-                    Download
-                  </button>
-                  {r.is_default ? (
-                    <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-                      Default
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void setDefaultResume(r.id)}
-                      className="rounded-lg border border-[#DCE6F5] px-2.5 py-1 text-xs font-bold text-[#075BCC]"
-                    >
-                      Set Default
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={`Delete ${r.title}`}
-                    onClick={() => void deleteResumeItem(r.id)}
-                    className="rounded-lg border border-[#DCE6F5] p-1.5 text-[#5A6B8C] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* AI-Redesigned Resume Versions */}
-          {resumeVersions.length > 0 && (
-            <div className="rounded-3xl border border-[#DCE6F5] bg-white p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <Sparkles className="h-5 w-5 text-[#079BEA]" />
-                <h2 className="text-base font-extrabold text-[#061A48]">AI-Redesigned Resume Versions</h2>
-              </div>
-              <div className="space-y-3">
-                {resumeVersions.map((v) => (
-                  <div
-                    key={v.id}
-                    className="rounded-2xl border border-[#DCE6F5] bg-[#F8FAFE] p-4"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-bold text-[#061A48]">{v.title}</p>
-                          {v.template_name && (
-                            <span className="rounded-lg bg-[#EFF7FF] px-2 py-0.5 text-[10px] font-bold text-[#075BCC]">
-                              {v.template_name}
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#5A6B8C]">
-                          <span className="font-mono font-bold text-[#075BCC]">ATS {v.ats_score}/100</span>
-                          {v.job_id && <span>Job-specific version</span>}
-                          {v.created_at && <span>Created {new Date(v.created_at).toLocaleDateString()}</span>}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void downloadResumeVersion(v.id, "md")}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE6F5] bg-white px-3 py-1.5 text-xs font-bold text-[#075BCC] hover:bg-[#EFF7FF]"
-                        >
-                          <Download className="h-3.5 w-3.5" /> Markdown
-                        </button>
-                        {v.template_name && (
-                          <button
-                            type="button"
-                            onClick={() => void downloadResumeVersion(v.id, "html", v.template_name)}
-                            className="mastry-ribbon-gradient inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white"
-                          >
-                            <Download className="h-3.5 w-3.5" /> HTML
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label={`Delete ${v.title}`}
-                          onClick={() => void deleteResumeVersionItem(v.id)}
-                          className="rounded-lg border border-[#DCE6F5] bg-white p-1.5 text-[#5A6B8C] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
       ) : tab === "applications" ? (
         <div className="mt-6 space-y-6">
           {/* Job Applications */}

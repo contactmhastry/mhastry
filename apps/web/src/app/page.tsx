@@ -27,10 +27,20 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, type JobItem, type PublicStats } from "@/lib/api";
-import { BADGE_PALETTES, PREVIEW_SAMPLE_JOBS, type PreviewJob } from "@/lib/previewJobs";
 import { useRealtimeTopics, useSupabaseTableChanges } from "@/lib/realtime";
 
 const JOBS_PER_PAGE = 9;
+
+const BADGE_PALETTES = [
+  { bg: "#E7F0FA", color: "#0A65CC" },
+  { bg: "#EEF2FF", color: "#4338CA" },
+  { bg: "#ECFDF5", color: "#047857" },
+  { bg: "#FFF7ED", color: "#C2410C" },
+  { bg: "#FEF2F2", color: "#B91C1C" },
+  { bg: "#F5F3FF", color: "#6D28D9" },
+  { bg: "#ECFEFF", color: "#0E7490" },
+  { bg: "#18191C", color: "#FFFFFF" },
+];
 
 function formatLabel(value: string): string {
   return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -98,16 +108,13 @@ export default function HomePage() {
     };
   }, []);
 
-  // Merge real live jobs first + preview listings so the 3x3 grid & pagination are richly populated
-  const isShowingPreview = liveJobs.length < JOBS_PER_PAGE * 2;
-  const allJobs: PreviewJob[] = useMemo(() => {
-    const decoratedLive: PreviewJob[] = liveJobs.map((j, i) => {
+  // Decorate live verified jobs from Supabase with badge color palettes
+  const allJobs = useMemo(() => {
+    return liveJobs.map((j, i) => {
       const pal = BADGE_PALETTES[i % BADGE_PALETTES.length];
       return { ...j, badgeBg: pal.bg, badgeColor: pal.color };
     });
-    if (!isShowingPreview) return decoratedLive;
-    return [...decoratedLive, ...PREVIEW_SAMPLE_JOBS];
-  }, [liveJobs, isShowingPreview]);
+  }, [liveJobs]);
 
   // Derive category & location facet counts from displayed jobs
   const categoryOptions = useMemo(() => {
@@ -448,13 +455,13 @@ export default function HomePage() {
                   For Candidate
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[#4B5B73]">
-                  Build your professional profile, tailor resumes, and apply to verified roles.
+                  Build your professional profile, browse verified roles, and upload your resume when applying.
                 </p>
                 <Link
-                  href="/dashboard/resumes"
+                  href="/jobs"
                   className="mt-5 inline-flex items-center justify-center rounded-full bg-[#0A65CC] px-6 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0852A6]"
                 >
-                  Upload your CV
+                  Browse Jobs
                 </Link>
               </div>
               <div className="hidden sm:flex shrink-0 items-center justify-end w-[260px] h-[220px] md:w-[230px] lg:w-[320px] lg:h-[250px] -my-2">
@@ -705,7 +712,7 @@ export default function HomePage() {
               <>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {pagedJobs.map((job) => {
-                    const targetHref = job.isPreview ? "/jobs" : `/jobs/${job.slug || job.id}`;
+                    const targetHref = `/jobs/${job.slug || job.id}`;
                     return (
                       <article
                         key={job.id}
@@ -719,24 +726,20 @@ export default function HomePage() {
                             >
                               {(job.company_name || "M")[0]?.toUpperCase()}
                             </div>
-                            {job.isPreview ? (
-                              <span className="rounded-[4px] bg-[#F5F6F8] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#767F8C]">
-                                Preview
+                            {job.company_verified && (
+                              <span
+                                title="Verified employer"
+                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0A65CC]"
+                              >
+                                <BadgeCheck className="h-4 w-4" />
                               </span>
-                            ) : (
-                              job.company_verified && (
-                                <span
-                                  title="Verified employer"
-                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0A65CC]"
-                                >
-                                  <BadgeCheck className="h-4 w-4" />
-                                </span>
-                              )
                             )}
                           </div>
 
                           <h3 className="mt-4 line-clamp-1 text-[15px] font-bold text-[#18191C]">
-                            {job.title}
+                            <Link href={targetHref} className="hover:text-[#0A65CC]">
+                              {job.title}
+                            </Link>
                           </h3>
                           <p className="mt-0.5 truncate text-xs font-medium text-[#767F8C]">
                             {job.company_name}
@@ -758,7 +761,7 @@ export default function HomePage() {
 
                         <div className="mt-5 grid grid-cols-2 gap-2.5">
                           <Link
-                            href={targetHref}
+                            href={`${targetHref}#apply-section`}
                             className="inline-flex items-center justify-center rounded-[6px] bg-[#0A65CC] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#0852A6]"
                           >
                             Apply now
@@ -812,12 +815,6 @@ export default function HomePage() {
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   </nav>
-                )}
-
-                {isShowingPreview && (
-                  <p className="mt-6 text-center text-[11px] text-[#767F8C]">
-                    Preview layout mode: sample listings tagged &ldquo;Preview&rdquo; are shown locally so you can review the 3×3 grid, filters, and pagination without modifying the database.
-                  </p>
                 )}
               </>
             )}

@@ -9,7 +9,7 @@ interface AuthContextValue {
   loading: boolean;
   setAuthSession: (token: string, user: AuthUser) => void;
   refreshUser: () => Promise<AuthUser | null>;
-  logout: () => Promise<void>;
+  logout: (options?: { redirectTo?: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     realtimeClient.refreshAuth();
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (options?: { redirectTo?: string }) => {
     try {
       await apiFetch("/auth/logout", { method: "POST" });
     } catch {
@@ -80,6 +80,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore Supabase sign-out errors
     }
     setStoredToken(null);
+    if (options?.redirectTo && typeof window !== "undefined") {
+      // Hard replace prevents a flash of the logged-out previous page and resets all in-memory caches.
+      window.location.replace(options.redirectTo);
+      return;
+    }
     setUser(null);
     realtimeClient.refreshAuth();
   }, []);

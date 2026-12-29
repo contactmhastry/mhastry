@@ -37,7 +37,8 @@ from app.api.v1 import (
     verification,
 )
 from app.core.config import settings
-from app.core.database import Base, SessionLocal, engine, is_sqlite
+from app.core.database import Base, SessionLocal, engine, is_mongodb_active, is_sqlite
+from app.core.mongo import ensure_mongo_indexes, ping_mongo
 from app.core.rate_limit import limiter
 from app.services.realtime import realtime_hub
 from app.services.seed import bootstrap_system_catalog, seed_platform_data
@@ -60,8 +61,12 @@ async def _reminder_loop(interval: int):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     realtime_hub.bind_loop(asyncio.get_running_loop())
-    # Production schema changes are applied through versioned Supabase migrations.
-    if settings.app_env.lower() != "production":
+    if is_mongodb_active():
+        try:
+            ensure_mongo_indexes()
+        except Exception:
+            logger.exception("MongoDB index bootstrap warning.")
+    elif settings.app_env.lower() != "production":
         Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         if settings.demo_seed:
@@ -174,6 +179,14 @@ for router in (
 
 @app.get("/health")
 def health():
+    if is_mongodb_active():
+        database_info = ping_mongo()
+        return {
+            "status": "healthy" if database_info.get("connected") else "degraded",
+            "service": "MHAstry API",
+            "database": database_info,
+            "supabase_storage_configured": bool(settings.supabase_url.strip()),
+        }
     with SessionLocal() as db:
         if is_sqlite:
             db.execute(text("SELECT 1"))

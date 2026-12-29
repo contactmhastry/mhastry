@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { API_V1, getStoredToken } from "./api";
-import { getSupabaseClient } from "./supabase";
 
 export type RealtimeStatus = "connecting" | "connected" | "reconnecting" | "offline";
 
@@ -234,8 +233,8 @@ export function useRealtimeTopics(
 }
 
 /**
- * Subscribe to Supabase Realtime Postgres Changes on public catalog tables
- * (`jobs`, `opportunities`, `communities`, `community_channels`).
+ * Subscribe to live catalog updates via FastAPI's WebSocket hub (`public:marketplace`).
+ * Replaces direct Supabase Postgres Changes so the frontend works identically with MongoDB Atlas.
  */
 export function useSupabaseTableChanges(
   tables: Array<"jobs" | "opportunities" | "communities" | "community_channels">,
@@ -247,22 +246,17 @@ export function useSupabaseTableChanges(
   });
   const key = tables.slice().sort().join("|");
   useEffect(() => {
-    const supabase = getSupabaseClient();
-    if (!supabase || !key) return;
-    const channelName = `mastry-live-${key.replace(/\|/g, "-")}-${Math.random().toString(36).slice(2, 7)}`;
-    let ch = supabase.channel(channelName);
-    for (const table of key.split("|")) {
-      ch = ch.on(
-        "postgres_changes",
-        { event: "*", schema: "public", table },
-        () => {
-          cbRef.current();
-        }
-      );
-    }
-    ch.subscribe();
-    return () => {
-      void supabase.removeChannel(ch);
-    };
+    if (!key) return;
+    const watched = new Set(key.split("|"));
+    return realtimeClient.subscribe("public:marketplace", (msg) => {
+      const ev = (msg.event || "").toLowerCase();
+      if (
+        (watched.has("jobs") && ev.startsWith("job.")) ||
+        (watched.has("opportunities") && ev.startsWith("opportunity.")) ||
+        ((watched.has("communities") || watched.has("community_channels")) && ev.startsWith("community."))
+      ) {
+        cbRef.current();
+      }
+    });
   }, [key]);
 }

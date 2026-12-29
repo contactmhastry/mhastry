@@ -306,7 +306,42 @@ def ingest_document(db: Session, document: AIKnowledgeDocument, raw: bytes) -> d
 
 
 def retrieve_chunks(db: Session, query: str, *, limit: int = 6, category: str | None = None) -> list[dict]:
-    """Hybrid retrieval: pgvector cosine search on published docs + FTS/keyword merge."""
+    """Hybrid retrieval: pgvector cosine search on published docs + FTS/keyword merge (MongoDB & SQL)."""
+    dialect_name = db.get_bind().dialect.name
+    if dialect_name == "mongodb":
+        q_docs = db.query(AIKnowledgeDocument).filter(AIKnowledgeDocument.status == "published")
+        if category:
+            q_docs = q_docs.filter(AIKnowledgeDocument.category == category)
+        pub_docs = {d.id: d for d in q_docs.all()}
+        if not pub_docs:
+            return []
+        terms = [t for t in re.split(r"\W+", query.lower()) if len(t) > 2][:10]
+        chunks = (
+            db.query(AIKnowledgeChunk)
+            .filter(AIKnowledgeChunk.document_id.in_(list(pub_docs.keys())))
+            .all()
+        )
+        scored: list[tuple[int, dict]] = []
+        for c in chunks:
+            low = (c.content or "").lower()
+            hits = sum(1 for t in terms if t in low) if terms else 1
+            if terms and hits == 0:
+                continue
+            doc = pub_docs[c.document_id]
+            scored.append((hits, {
+                "chunk_id": str(c.id),
+                "document_id": str(c.document_id),
+                "doc_title": doc.title,
+                "doc_category": doc.category,
+                "doc_version": doc.version,
+                "content": c.content,
+                "page_number": c.page_number,
+                "section": c.section,
+                "similarity": round(hits / max(len(terms), 1), 3) if terms else 0.5,
+            }))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [item for _, item in scored[:limit]]
+
     has_published_chunks = (
         db.query(AIKnowledgeChunk.id)
         .join(AIKnowledgeDocument, AIKnowledgeDocument.id == AIKnowledgeChunk.document_id)
@@ -316,7 +351,7 @@ def retrieve_chunks(db: Session, query: str, *, limit: int = 6, category: str | 
     if not has_published_chunks:
         return []
 
-    is_pg = db.get_bind().dialect.name == "postgresql"
+    is_pg = dialect_name == "postgresql"
     merged: list[dict] = []
     seen_ids: set[str] = set()
 

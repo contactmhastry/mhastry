@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/mastry.db"
     direct_url: str = ""
     database_read_replica_url: str = ""  # Optional read replica for horizontal scaling
+    mongodb_uri: str = ""
+    mongodb_db_name: str = "mhastry"
 
     jwt_secret: str = secrets.token_urlsafe(32)
     jwt_issuer: str = "mastry-platform"
