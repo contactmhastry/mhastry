@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
+from io import BytesIO
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
@@ -12,6 +15,7 @@ from app.integrations.supabase_client import create_signed_resume_url, delete_pr
 from app.models.entities import Job, Organization, Profile, Resume, ResumeFact, ResumeVersion
 from app.schemas.payloads import TailorResumeRequest
 from app.services.ats import (
+    assess_resume_document,
     build_tailored_resume_version,
     calculate_job_match_score,
     extract_document_text,
@@ -72,28 +76,63 @@ async def upload_resume(
     user: Profile = Depends(require_roles("student")),
     db: Session = Depends(get_db),
 ):
-    ext = Path(file.filename or "").suffix.lower()
+    safe_name = Path((file.filename or "resume.txt").replace("\\", "/")).name
+    ext = Path(safe_name).suffix.lower()
     if ext not in {".pdf", ".docx", ".txt"}:
         raise HTTPException(415, "Upload a PDF, DOCX, or TXT resume.")
-    content = await file.read()
+
+    # Limit the bytes read, rather than reading arbitrary-size uploads first.
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    content = await file.read(max_bytes + 1)
     if not content:
         raise HTTPException(400, "Uploaded file is empty.")
+    if len(content) > max_bytes:
+        raise HTTPException(413, f"Maximum resume size is {settings.max_upload_mb} MB.")
     if ext == ".pdf" and not content.startswith(b"%PDF-"):
         raise HTTPException(415, "Invalid PDF file. Please upload a valid PDF resume.")
-    if len(content) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, f"Maximum resume size is {settings.max_upload_mb} MB.")
+    if ext == ".docx":
+        try:
+            with ZipFile(BytesIO(content)) as archive:
+                entries = archive.infolist()
+                # Reject disguised files and excessive decompression before parsing.
+                if (
+                    "word/document.xml" not in archive.namelist()
+                    or "[Content_Types].xml" not in archive.namelist()
+                    or len(entries) > 2000
+                    or sum(entry.file_size for entry in entries) > 100 * 1024 * 1024
+                ):
+                    raise HTTPException(415, "Invalid or oversized Word document.")
+        except (BadZipFile, OSError):
+            raise HTTPException(415, "Invalid DOCX file. Please upload a valid Word resume.")
 
-    safe_name = Path(file.filename or "resume.txt").name
+    # Extract into a temporary directory. Nothing has been saved to permanent
+    # local storage, cloud storage, or the database at this point.
+    with TemporaryDirectory(prefix="mhastry-resume-") as temp_dir:
+        temp_path = Path(temp_dir) / f"upload{ext}"
+        temp_path.write_bytes(content)
+        raw_text = extract_document_text(temp_path, ext)
+
+    quality = assess_resume_document(raw_text)
+    if not quality["scorable"]:
+        raise HTTPException(422, quality["message"])
+
+    # Only readable, resume-like documents reach permanent storage.
+    mime_type = {
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".txt": "text/plain",
+    }[ext]
     obj_key = f"{user.id}/{uuid.uuid4().hex}{ext}"
-    dest_dir = Path(settings.upload_dir).resolve()
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{user.id}_{uuid.uuid4().hex}{ext}"
-    dest.write_bytes(content)
+    supa_upload = upload_resume_object(obj_key, content, mime_type)
+    if supa_upload.get("uploaded"):
+        storage_ref = f"supabase://{supa_upload['bucket']}/{obj_key}"
+    else:
+        dest_dir = Path(settings.upload_dir).resolve()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"{user.id}_{uuid.uuid4().hex}{ext}"
+        dest.write_bytes(content)
+        storage_ref = str(dest)
 
-    supa_upload = upload_resume_object(obj_key, content, file.content_type or "application/octet-stream")
-    storage_ref = f"supabase://{supa_upload['bucket']}/{obj_key}" if supa_upload.get("uploaded") else str(dest)
-
-    raw_text = extract_document_text(dest, ext)
     want_default = str(set_default or "").strip().lower() in {"true", "1", "yes"}
     has_default = db.query(Resume).filter_by(user_id=user.id, is_default=True).first() is not None
     if want_default and has_default:
@@ -102,12 +141,12 @@ async def upload_resume(
         user_id=user.id,
         title=(title or "").strip()[:160] or Path(safe_name).stem,
         file_name=safe_name,
-        file_type=file.content_type or ext,
+        file_type=mime_type,
         file_size_bytes=len(content),
         storage_path=storage_ref,
         raw_text=raw_text,
         is_default=want_default or (not has_default),
-        parsed_status="parsed" if raw_text.strip() else "failed",
+        parsed_status="parsed",
     )
     db.add(resume)
     db.flush()
@@ -238,7 +277,13 @@ def analyze_resume(resume_id: str, job_id: str, user: Profile = Depends(require_
         raise HTTPException(404, "Resume not found.")
     if not job:
         raise HTTPException(404, "Job not found.")
-    return calculate_job_match_score(r.raw_text, job)
+    result = calculate_job_match_score(r.raw_text, job)
+    if not result["scorable"]:
+        message = result["document_validation"]["message"]
+        if result["score_status"] == "requirements_missing":
+            message = "Job requirements are missing; recruiter review is required."
+        raise HTTPException(422, message)
+    return result
 
 
 @router.post("/tailor", status_code=201)

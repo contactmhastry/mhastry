@@ -177,43 +177,27 @@ def _own_conversation(db: Session, conv_id: str, user: Profile) -> AIConversatio
 
 
 @router.post("/chat")
-def ai_chat(payload: ChatRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    try:
-        return orchestrate_chat(
-            db, user, payload.message.strip(), payload.conversation_id,
-            payload.assistant_context, agent_id=payload.agent_id,
-            request_id=payload.request_id,
-        )
-    except PermissionError as exc:
-        raise HTTPException(429, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc)) from exc
+def ai_chat():
+    raise HTTPException(
+        status_code=410,
+        detail="AI chatbot has been discontinued.",
+    )
 
 
 @router.post("/chat/stream")
-def ai_chat_stream(payload: ChatRequest, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Server-Sent Events stream of typed assistant events (see stream_chat)."""
-    req_id = payload.request_id or __import__("uuid").uuid4().hex
-
-    def events():
-        for ev in stream_chat(
-            db, user, payload.message.strip(), payload.conversation_id,
-            payload.assistant_context, request_id=req_id,
-            agent_id=payload.agent_id,
-        ):
-            yield f"data: {json.dumps(ev)}\n\n"
-
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+def ai_chat_stream():
+    raise HTTPException(
+        status_code=410,
+        detail="AI chatbot has been discontinued.",
+    )
 
 
 @router.post("/chat/cancel")
-def cancel_chat_generation(payload: CancelRequest, user: Profile = Depends(get_current_user)):
-    """Propagate stop/cancel signal to an in-flight streaming generation."""
-    from app.services.ai.model_gateway import model_gateway
-    cancelled = model_gateway.cancel(payload.request_id)
-    return {"request_id": payload.request_id, "cancelled": cancelled}
+def cancel_chat_generation():
+    raise HTTPException(
+        status_code=410,
+        detail="AI chatbot has been discontinued.",
+    )
 
 
 @router.get("/contexts")

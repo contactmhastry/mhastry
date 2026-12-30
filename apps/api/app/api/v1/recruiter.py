@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, ConfigDict, Field
 from app.auth.dependencies import get_member_org, require_roles, require_verified_org
 from app.core.config import settings
 from app.core.database import get_db
@@ -1274,6 +1275,402 @@ def reorder_job_questions(
     job.screening_questions = [q.question_text for q in ordered]
     db.commit()
     return [serialize_custom_question(q) for q in ordered]
+
+
+class ResumeTriageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shortlist_threshold: int = Field(default=80, ge=1, le=100, strict=True)
+    maybe_threshold: int = Field(default=55, ge=0, le=99, strict=True)
+    use_semantic: bool = Field(default=False, strict=True)
+    use_llm_rubric: bool = Field(default=False, strict=True)
+    screening_gates: list[dict] = Field(default_factory=list, max_length=3)
+
+
+@router.get("/jobs/{job_id}/screening-options")
+def get_screening_options(
+    job_id: str,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    """Read supported screening checks and their existing job questions."""
+    from app.services.screening_gates import screening_question_templates
+
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+
+    questions = db.query(JobApplicationQuestion).filter_by(job_id=job.id).all()
+    return {
+        "job_id": job.id,
+        "checks": [
+            {
+                "kind": kind,
+                "question_text": template.question_text,
+                "question_type": template.question_type,
+                "unit": template.unit,
+                "question_ids": sorted(
+                    str(q.id) for q in questions
+                    if q.question_text == template.question_text
+                    and q.question_type == template.question_type
+                ),
+            }
+            for kind, template in screening_question_templates(job.country).items()
+        ],
+    }
+
+
+@router.post("/jobs/{job_id}/resume-triage")
+def preview_resume_triage(
+    job_id: str,
+    payload: ResumeTriageRequest,
+    user: Profile = Depends(require_roles("recruiter", "employer_admin")),
+    db: Session = Depends(get_db),
+):
+    """Read-only screening preview. Never updates an application or contacts applicants."""
+    from math import isfinite
+    from types import SimpleNamespace
+
+    from app.models.entities import Resume
+    from app.services.resume_triage import (
+        assign_bucket,
+        blend_semantic_score,
+        calculate_hybrid_score,
+        evaluate_candidate,
+    )
+    from app.services.resume_rubric import evaluate_llm_rubric
+    from app.services.screening_gates import (
+        evaluate_screening_gates,
+        normalize_screening_gates,
+    )
+    from app.services.semantic_match import (
+        compare_embeddings,
+        generate_embedding,
+        prepare_semantic_resume_text,
+    )
+
+    org = require_verified_org(user, db, "employer")
+    job = db.get(Job, job_id)
+    if not job or job.organization_id != org.id:
+        raise HTTPException(404, "Job not found in your organization.")
+    if payload.maybe_threshold >= payload.shortlist_threshold:
+        raise HTTPException(422, "Maybe threshold must be below the shortlist threshold.")
+    if payload.use_llm_rubric and not payload.use_semantic:
+        raise HTTPException(422, "Full hybrid evaluation requires semantic matching.")
+
+    # The request opt-in is a run configuration, not a change to the job.
+    # Check IDs must belong to this verified job and match known question types.
+    gates = ()
+    if payload.screening_gates:
+        job_questions = db.query(JobApplicationQuestion).filter_by(job_id=job.id).all()
+        try:
+            gates = normalize_screening_gates(
+                payload.screening_gates,
+                job_questions=job_questions,
+                country=job.country,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    # Keep this synchronous preview bounded. Larger jobs will use a batch worker
+    # in a later phase rather than silently returning a partial ranking.
+    max_applications = 500
+    applications = (
+        db.query(Application)
+        .filter(
+            Application.organization_id == org.id,
+            Application.job_id == job.id,
+            Application.status.notin_(["draft", "withdrawn"]),
+        )
+        .order_by(Application.id.asc())
+        .limit(max_applications + 1)
+        .all()
+    )
+    if len(applications) > max_applications:
+        raise HTTPException(422, "This job exceeds the current screening preview limit of 500 applications.")
+
+    # Fetch only the selected question answers for this job's applicant set.
+    # One bounded read; do not look up answers by candidate profile or question text.
+    answers_by_application: dict[str, list] = {}
+    if gates and applications:
+        submitted_answers = (
+            db.query(ApplicationAnswer)
+            .filter(
+                ApplicationAnswer.application_id.in_([a.id for a in applications]),
+                ApplicationAnswer.question_id.in_([gate.question_id for gate in gates]),
+            )
+            .all()
+        )
+        for answer in submitted_answers:
+            answers_by_application.setdefault(answer.application_id, []).append(answer)
+
+    def screening_bucket(score, eligibility_status, explicit_gate_status):
+        # An unreadable resume always stays reviewable. An explicit unknown
+        # answer is not a failed requirement and cannot enter Strong Matches.
+        if score is None:
+            return "review_required"
+        if eligibility_status == "fail":
+            return "filtered_out"
+        if explicit_gate_status == "unknown":
+            return "review_required"
+        return assign_bucket(
+            score, eligibility_status,
+            payload.shortlist_threshold, payload.maybe_threshold,
+        )
+
+    candidates: list[dict] = []
+    semantic_excerpts: dict[str, str] = {}
+
+    for application in applications:
+        snapshot = application.application_snapshot or {}
+        personal = snapshot.get("personal") or {}
+        education = snapshot.get("education") or {}
+
+        # Use the application-time answers, not the candidate's mutable profile.
+        # Invalid/missing values remain unknown and trigger manual review.
+        try:
+            year = int(str(education.get("graduation_year") or "").strip())
+            if not 1900 <= year <= 2100:
+                year = None
+        except (TypeError, ValueError):
+            year = None
+        try:
+            cgpa = float(education.get("cgpa"))
+            if not isfinite(cgpa) or not 0 <= cgpa <= 10:
+                cgpa = None
+        except (TypeError, ValueError):
+            cgpa = None
+        student = SimpleNamespace(graduation_year=year, cgpa=cgpa)
+
+        resume_text = ""
+        source = "missing"
+        if application.resume_version_id:
+            version = db.get(ResumeVersion, application.resume_version_id)
+            if (
+                version
+                and version.user_id == application.user_id
+                and (version.job_id is None or version.job_id == job.id)
+            ):
+                resume_text = version.content_markdown or ""
+                source = "submitted_version"
+        elif application.resume_id:
+            resume = db.get(Resume, application.resume_id)
+            if resume and resume.user_id == application.user_id:
+                resume_text = resume.raw_text or ""
+                source = "uploaded_resume"
+
+        result = evaluate_candidate(
+            resume_text=resume_text,
+            job=job,
+            student=student,
+            shortlist_threshold=payload.shortlist_threshold,
+            maybe_threshold=payload.maybe_threshold,
+        )
+        gate_result = evaluate_screening_gates(
+            gates,
+            answers_by_application.get(application.id, ()),
+        )
+        if gates:
+            statuses = {result["eligibility_status"], gate_result["eligibility_status"]}
+            combined_status = (
+                "fail" if "fail" in statuses
+                else "unknown" if "unknown" in statuses
+                else "pass"
+            )
+            result["eligibility_status"] = combined_status
+            result["eligibility_reasons"] = [
+                *result["eligibility_reasons"],
+                *gate_result["eligibility_reasons"],
+            ]
+            result["bucket"] = screening_bucket(
+                result["score"], combined_status, gate_result["eligibility_status"]
+            )
+        candidate = db.get(Profile, application.user_id)
+        if (
+            result["score"] is not None
+            and payload.use_semantic
+            and settings.resume_semantic_enabled
+            and settings.gemini_api_key.strip()
+        ):
+            excerpt = prepare_semantic_resume_text(resume_text)
+            # Remove known full names as well as the generic contact redaction.
+            # This is minimization, not a guarantee of anonymization.
+            for name in (personal.get("full_name"), candidate.full_name if candidate else None):
+                if isinstance(name, str) and len(name.strip()) > 2:
+                    excerpt = re.sub(re.escape(name.strip()), "[NAME REMOVED]", excerpt, flags=re.I)
+            semantic_excerpts[application.id] = excerpt
+        candidates.append({
+            "application_id": application.id,
+            "candidate_id": application.user_id,
+            "candidate_name": personal.get("full_name") or (candidate.full_name if candidate else "Candidate"),
+            "application_status": application.status,
+            "resume_source": source,
+            **result,
+            "screening_gate_status": gate_result["eligibility_status"],
+            "screening_checks": gate_result["checks"],
+            "rubric_score": None,
+            "rubric_criteria": {},
+        })
+
+    # Provider calls are explicitly opt-in at both deployment and request level.
+    # Do not mix partially completed hybrid results with deterministic results.
+    semantic_status = "not_requested"
+    job_text = ""
+    eligible_for_scoring = [row for row in candidates if row["score"] is not None]
+
+    if payload.use_semantic:
+        if not settings.resume_semantic_enabled:
+            semantic_status = "disabled"
+        elif not settings.gemini_api_key.strip():
+            semantic_status = "provider_not_configured"
+        elif not eligible_for_scoring:
+            semantic_status = "no_scorable_applications"
+        elif len(eligible_for_scoring) > 10:
+            # Bound synchronous provider calls; background batches are a later phase.
+            semantic_status = "batch_limit"
+        elif any(not semantic_excerpts.get(row["application_id"], "").strip() for row in eligible_for_scoring):
+            semantic_status = "insufficient_excerpts"
+        else:
+            try:
+                job_text = prepare_semantic_resume_text(
+                    "SUMMARY\n" + "\n".join([
+                        job.title or "",
+                        job.description or "",
+                        job.responsibilities or "",
+                        "Required skills: " + ", ".join(
+                            skill.skill_name for skill in (job.skills or []) if skill.is_required
+                        ),
+                    ])
+                )
+                if not job_text.strip():
+                    raise ValueError("No usable job text")
+
+                job_embedding = generate_embedding(job_text)
+                pending_scores: dict[str, int] = {}
+
+                for row in eligible_for_scoring:
+                    application_id = row["application_id"]
+                    resume_vector = generate_embedding(semantic_excerpts[application_id])
+                    pending_scores[application_id] = compare_embeddings(
+                        job_embedding, resume_vector
+                    )["score"]
+
+                # All provider work must succeed before changing any score.
+                pending_updates: list[tuple[dict, dict]] = []
+                for row in eligible_for_scoring:
+                    semantic_score = pending_scores[row["application_id"]]
+                    blended = blend_semantic_score(row["deterministic_score"], semantic_score)
+                    pending_updates.append((row, {
+                        "score": blended,
+                        "label": "Strong match" if blended >= 75 else "Moderate match" if blended >= 55 else "Needs tailoring",
+                        "semantic_score": semantic_score,
+                        "scoring_mode": "hybrid_lexical_semantic",
+                        "bucket": screening_bucket(
+                            blended,
+                            row["eligibility_status"],
+                            row["screening_gate_status"],
+                        ) if gates else assign_bucket(
+                            blended, row["eligibility_status"],
+                            payload.shortlist_threshold, payload.maybe_threshold,
+                        ),
+                    }))
+                for row, update in pending_updates:
+                    row.update(update)
+                semantic_status = "completed"
+
+            except Exception as exc:
+                # No raw resume content, provider response or secret in logs.
+                logger.warning("Resume semantic preview unavailable: %s", type(exc).__name__)
+                semantic_status = "provider_unavailable"
+
+    # Full hybrid evaluation is a second opt-in stage, after all embeddings
+    # have succeeded. Never publish a partial rubric ranking.
+    rubric_status = "not_requested"
+    if payload.use_llm_rubric:
+        if not settings.resume_llm_enabled:
+            rubric_status = "disabled"
+        elif not settings.gemini_api_key.strip():
+            rubric_status = "provider_not_configured"
+        elif semantic_status != "completed":
+            rubric_status = "semantic_unavailable"
+        elif len(eligible_for_scoring) > 5:
+            # Larger full hybrid runs need a durable background worker.
+            rubric_status = "batch_limit"
+        else:
+            try:
+                rubric_results: list[tuple[dict, dict]] = []
+                for row in eligible_for_scoring:
+                    validated_rubric = evaluate_llm_rubric(
+                        job_text=job_text,
+                        resume_excerpt=semantic_excerpts[row["application_id"]],
+                    )
+                    rubric_score = validated_rubric["score"]
+                    hybrid_score = calculate_hybrid_score(
+                        row["deterministic_score"],
+                        row["semantic_score"],
+                        rubric_score,
+                    )
+                    rubric_results.append((row, {
+                        "score": hybrid_score,
+                        "label": "Strong match" if hybrid_score >= 75 else "Moderate match" if hybrid_score >= 55 else "Needs tailoring",
+                        "rubric_score": rubric_score,
+                        "rubric_criteria": validated_rubric["criteria"],
+                        "scoring_mode": "full_hybrid",
+                        "bucket": screening_bucket(
+                            hybrid_score,
+                            row["eligibility_status"],
+                            row["screening_gate_status"],
+                        ) if gates else assign_bucket(
+                            hybrid_score, row["eligibility_status"],
+                            payload.shortlist_threshold, payload.maybe_threshold,
+                        ),
+                    }))
+                # Only commit the in-memory score updates after every rubric has
+                # been validated. Application/database status is never changed.
+                for row, update in rubric_results:
+                    row.update(update)
+                rubric_status = "completed"
+
+            except Exception as exc:
+                logger.warning("Resume rubric preview unavailable: %s", type(exc).__name__)
+                rubric_status = "provider_or_validation_failed"
+
+    counts = {"shortlist": 0, "maybe": 0, "filtered_out": 0, "review_required": 0}
+    for row in candidates:
+        counts[row["bucket"]] += 1
+
+    bucket_order = {"shortlist": 0, "maybe": 1, "review_required": 2, "filtered_out": 3}
+    candidates.sort(key=lambda row: (
+        bucket_order[row["bucket"]],
+        -(row["score"] if row["score"] is not None else -1),
+        row["application_id"],
+    ))
+    return {
+        "job_id": job.id,
+        "job_title": job.title,
+        "scoring_version": (
+            "full-hybrid-v1" if rubric_status == "completed"
+            else "lexical-semantic-v1" if semantic_status == "completed"
+            else "deterministic-v1"
+        ),
+        "semantic_status": semantic_status,
+        "rubric_status": rubric_status,
+        "shortlist_threshold": payload.shortlist_threshold,
+        "maybe_threshold": payload.maybe_threshold,
+        "screening_gates": [
+            {
+                "kind": gate.kind,
+                "question_id": gate.question_id,
+                "threshold": gate.threshold,
+            }
+            for gate in gates
+        ],
+        "total_applicants": len(candidates),
+        "counts": counts,
+        "candidates": candidates,
+        "advisory_only": True,
+    }
 
 
 @router.post("/jobs/{job_id}/ai-shortlist")

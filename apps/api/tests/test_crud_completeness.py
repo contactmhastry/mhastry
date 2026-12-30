@@ -31,7 +31,7 @@ def test_full_platform_crud_operations():
         r1 = client.post(
             "/api/v1/resumes/upload",
             headers=stu_h,
-            files={"file": (f"resume1_{suffix}.txt", b"Python FastAPI SQL React developer resume", "text/plain")},
+            files={"file": (f"resume1_{suffix}.txt", b"SUMMARY\nBackend developer building APIs.\nSKILLS\nPython, FastAPI, SQL, React\nPROJECTS\nBuilt a backend inventory API.", "text/plain")},
             data={"title": "Original Resume 1", "set_default": "true"},
         )
         assert r1.status_code == 201, r1.text
@@ -40,7 +40,7 @@ def test_full_platform_crud_operations():
         r2 = client.post(
             "/api/v1/resumes/upload",
             headers=stu_h,
-            files={"file": (f"resume2_{suffix}.txt", b"Backend engineer Python Docker Postgres resume", "text/plain")},
+            files={"file": (f"resume2_{suffix}.txt", b"SUMMARY\nFull-stack software developer.\nSKILLS\nReact, TypeScript, Next.js, Python, Docker, PostgreSQL\nPROJECTS\nBuilt a dashboard and backend service.", "text/plain")},
             data={"title": "Original Resume 2", "set_default": "true"},
         )
         assert r2.status_code == 201, r2.text
