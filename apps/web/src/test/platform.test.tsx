@@ -41,8 +41,7 @@ describe("MHAstry redesigned platform invariants", () => {
 
     expect(screen.getByText(/One unified AI/i)).toBeInTheDocument();
     expect(screen.queryByText(/pricing/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^Sign in$/i })).toHaveAttribute("href", "/login");
-    expect(screen.getByRole("link", { name: /^Join/i })).toHaveAttribute("href", "/signup");
+    expect(screen.queryByRole("link", { name: /Launch MHAstry AI/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /For Recruiters/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Post as Recruiter/i })).not.toBeInTheDocument();
   });

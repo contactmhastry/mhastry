@@ -16,11 +16,11 @@ import {
   MapPin,
   Rocket,
   Share2,
-  Sparkles,
   XCircle,
 } from "lucide-react";
 import { apiFetch, type JobItem } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { JobApplicationForm } from "@/components/JobApplicationForm";
 
 function formatLabel(value: string): string {
@@ -256,9 +256,12 @@ export default function JobDetailPage() {
           </h1>
 
           <div className="mt-4 flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[#E4E5E8] bg-[#E7F0FA] text-lg font-extrabold text-[#0A65CC]">
-              {(job.company_name || "M")[0]?.toUpperCase()}
-            </div>
+            <CompanyLogo
+              name={job.company_name}
+              logoUrl={job.company_logo_url}
+              size="lg"
+              bordered
+            />
             <div>
               <div className="flex items-center gap-1.5">
                 <p className="text-sm font-bold text-[#18191C]">{job.company_name}</p>
@@ -292,13 +295,6 @@ export default function JobDetailPage() {
               <Bookmark className={`h-4 w-4 ${saved ? "fill-[#0A65CC]" : ""}`} />
               {saved ? "Saved" : "Save job"}
             </button>
-            <Link
-              href={`/ai?agent=resume-optimizer&jobId=${encodeURIComponent(job.id)}&prompt=${encodeURIComponent(`Check my resume ATS score and design a tailored resume for "${job.title}" at ${job.company_name}.`)}`}
-              className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#CEE0F5] bg-[#E7F0FA]/70 px-4 py-2.5 text-sm font-semibold text-[#0A65CC] transition hover:bg-[#E7F0FA]"
-            >
-              <Sparkles className="h-4 w-4" />
-              Tailor in MHAstry AI
-            </Link>
             {saveNotice && (
               <span className="text-xs font-semibold text-[#0A65CC]">{saveNotice}</span>
             )}
@@ -546,9 +542,12 @@ export default function JobDetailPage() {
             {/* 3. Company Info Card */}
             <div className="overflow-hidden rounded-xl border border-[#E4E5E8] bg-white">
               <div className="p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#E4E5E8] bg-[#E7F0FA] text-lg font-extrabold text-[#0A65CC]">
-                  {(job.company_name || "M")[0]?.toUpperCase()}
-                </div>
+                <CompanyLogo
+                  name={job.company_name}
+                  logoUrl={job.company_logo_url}
+                  size="lg"
+                  bordered
+                />
                 <h3 className="mt-4 text-base font-bold text-[#18191C]">{job.company_name}</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#5E6670]">
                   Hiring verified talent through MHAstry™ with structured screening, transparent feedback,

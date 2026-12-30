@@ -17,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   Trophy,
+  Upload,
   UserCheck,
 } from "lucide-react";
 import {
@@ -34,10 +35,11 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { useRealtimeTopics } from "@/lib/realtime";
 import { ApplicationRequirementsBuilder } from "@/components/ApplicationRequirementsBuilder";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { RecruiterOpportunitiesPanel } from "@/components/RecruiterOpportunitiesPanel";
 
 interface RecruiterDashboardData {
-  organization: { id: string; name: string; verification_status: string };
+  organization: { id: string; name: string; logo_url?: string | null; verification_status: string };
   pending_verification: boolean;
   active_jobs: number;
   total_jobs: number;
@@ -182,8 +184,101 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   const [shortlistResult, setShortlistResult] = useState<AiShortlistResponse | null>(null);
   const [orgName, setOrgName] = useState("");
   const [orgWebsite, setOrgWebsite] = useState("");
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [logoUploading, setLogoUploading] = useState(false);
   const [regRef, setRegRef] = useState("");
   const [docNotes, setDocNotes] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (logoPreview) URL.revokeObjectURL(logoPreview);
+    };
+  }, [logoPreview]);
+
+  function validateLogoSelection(file: File): string | null {
+    const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+    if (!allowedTypes.has(file.type)) {
+      return "Please upload a PNG, JPG, or WebP image for your company logo.";
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      return "Company logo must be 2 MB or smaller.";
+    }
+    return null;
+  }
+
+  function handleSetupLogoPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const validationErr = validateLogoSelection(file);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setError("");
+    if (logoPreview) URL.revokeObjectURL(logoPreview);
+    setLogoFile(file);
+    setLogoPreview(URL.createObjectURL(file));
+  }
+
+  async function uploadLogoToServer(file: File): Promise<string | null> {
+    const token = getStoredToken();
+    const formData = new FormData();
+    formData.append("logo", file);
+    const res = await fetch(`${API_V1}/recruiter/company/logo`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
+    const data = (await res.json().catch(() => null)) as { logo_url?: string; detail?: string } | null;
+    if (!res.ok) {
+      throw new Error(data?.detail || "Could not upload company logo.");
+    }
+    return data?.logo_url ?? null;
+  }
+
+  async function handleCompanyLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const validationErr = validateLogoSelection(file);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setError("");
+    setNotice("");
+    setLogoUploading(true);
+    try {
+      const nextUrl = await uploadLogoToServer(file);
+      setDash((prev) =>
+        prev ? { ...prev, organization: { ...prev.organization, logo_url: nextUrl } } : prev
+      );
+      setNotice("Company logo updated. It will now appear on all your job posts.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload company logo.");
+    } finally {
+      setLogoUploading(false);
+    }
+  }
+
+  async function handleCompanyLogoRemove() {
+    setError("");
+    setNotice("");
+    setLogoUploading(true);
+    try {
+      await apiFetch("/recruiter/company/logo", { method: "DELETE" });
+      setDash((prev) =>
+        prev ? { ...prev, organization: { ...prev.organization, logo_url: null } } : prev
+      );
+      setNotice("Company logo removed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove company logo.");
+    } finally {
+      setLogoUploading(false);
+    }
+  }
 
   const handlePanelNotice = useCallback((m: string) => {
     setError("");
@@ -509,7 +604,20 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           official_email: user?.email,
         }),
       });
-      setNotice("Company registered.");
+      if (logoFile) {
+        try {
+          await uploadLogoToServer(logoFile);
+          if (logoPreview) URL.revokeObjectURL(logoPreview);
+          setLogoFile(null);
+          setLogoPreview(null);
+          setNotice("Company registered and logo uploaded.");
+        } catch (logoErr) {
+          setNotice("Company registered.");
+          setError(logoErr instanceof Error ? logoErr.message : "Logo upload failed; you can retry in Company Verification.");
+        }
+      } else {
+        setNotice("Company registered.");
+      }
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not register company.");
@@ -561,7 +669,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
     { k: "overview", label: "Manage Jobs", href: "/recruiter", icon: Home },
     { k: "post-job", label: "Add Job", href: "/recruiter/post-job", icon: PlusSquare },
     { k: "applicants", label: "View Applications", href: "/recruiter/applicants", icon: UserCheck },
-    { k: "opportunities", label: "Programs & Events", href: "/recruiter/opportunities", icon: Trophy },
+    { k: "opportunities", label: "Hackathons", href: "/recruiter/opportunities", icon: Trophy },
     { k: "screening", label: "AI Talent Screening", href: "/recruiter/screening", icon: Sparkles },
     { k: "verification", label: "Company Verification", href: "/recruiter/verification", icon: ShieldCheck },
   ] as const;
@@ -663,6 +771,45 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                   placeholder="https://yourcompany.com"
                   className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
                 />
+                <div className="flex flex-wrap items-center gap-4 rounded-[6px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-4">
+                  <CompanyLogo
+                    name={orgName || "M"}
+                    logoUrl={logoPreview}
+                    size="lg"
+                    bordered
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-sm font-semibold text-[#18191C]">Company Logo (optional)</p>
+                    <p className="text-xs text-[#5E6670]">
+                      Shown on all job posts from your company. PNG, JPG, or WebP · Max 2 MB.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-semibold text-[#18191C] transition hover:border-[#0A65CC] hover:text-[#0A65CC]">
+                        <Upload className="h-3.5 w-3.5" />
+                        {logoFile ? "Change Logo" : "Upload Logo"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleSetupLogoPick}
+                          className="sr-only"
+                        />
+                      </label>
+                      {logoFile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (logoPreview) URL.revokeObjectURL(logoPreview);
+                            setLogoFile(null);
+                            setLogoPreview(null);
+                          }}
+                          className="rounded-[4px] px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
               <button type="submit" className="rounded-[4px] bg-[#18191C] px-7 py-2.5 text-xs font-semibold text-white hover:bg-[#0A65CC]">
                 Create Organization
@@ -674,7 +821,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {[
                   { label: "Active Jobs", val: dash?.active_jobs ?? 0, href: "/recruiter" },
-                  { label: "Live Programs", val: dash?.active_opportunities ?? 0, href: "/recruiter/opportunities" },
+                  { label: "Live Hackathons", val: dash?.active_opportunities ?? 0, href: "/recruiter/opportunities" },
                   { label: "Applications", val: dash?.total_applications ?? 0, href: "/recruiter/applicants" },
                   { label: "Shortlisted", val: dash?.shortlisted ?? 0, href: "/recruiter/applicants" },
                   { label: "Interviews", val: dash?.interviews ?? 0, href: "/recruiter/applicants" },
@@ -1358,48 +1505,97 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           </div>
         </div>
       ) : (
-        <form onSubmit={submitVerification} className="max-w-xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
-            <div>
-              <h2 className="text-base font-bold text-[#18191C]">Company Verification</h2>
-              <p className="text-xs text-[#5E6670]">Submit official registration details to verify your organization badge.</p>
+        <div className="max-w-xl space-y-6">
+          {/* Company Logo Card */}
+          <div className="rounded-[6px] border border-[#E5E7EB] bg-white p-5">
+            <div className="flex flex-wrap items-center gap-4">
+              <CompanyLogo
+                name={dash?.organization.name || "M"}
+                logoUrl={dash?.organization.logo_url}
+                size="lg"
+                bordered
+                className="h-16 w-16 text-xl"
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="text-base font-bold text-[#18191C]">Company Logo</h2>
+                <p className="text-xs text-[#5E6670]">
+                  Appears on all your published jobs across the homepage, job listings, and detail pages. PNG, JPG, or WebP · Max 2 MB · Square recommended.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                  <label className={`inline-flex items-center gap-1.5 rounded-[4px] bg-[#0A65CC] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0852A6] ${logoUploading ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+                    <Upload className="h-3.5 w-3.5" />
+                    {logoUploading
+                      ? "Uploading…"
+                      : dash?.organization.logo_url
+                        ? "Change Logo"
+                        : "Upload Logo"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={logoUploading}
+                      onChange={handleCompanyLogoUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  {dash?.organization.logo_url && (
+                    <button
+                      type="button"
+                      disabled={logoUploading}
+                      onClick={() => void handleCompanyLogoRemove()}
+                      className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-            <span className={`inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-[11px] font-bold uppercase ${
-              dash?.organization.verification_status === "verified"
-                ? "bg-[#E7F0FA] text-[#0A65CC]"
-                : "bg-amber-50 text-amber-800"
-            }`}>
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {dash?.organization.verification_status || "Pending"}
-            </span>
           </div>
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-[#18191C]">Registration Number</label>
-            <input
-              required
-              minLength={3}
-              value={regRef}
-              onChange={(e) => setRegRef(e.target.value)}
-              placeholder="CIN / GSTIN / Company Registration Number"
-              className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-[#18191C]">Verification Notes</label>
-            <textarea
-              required
-              minLength={5}
-              rows={3}
-              value={docNotes}
-              onChange={(e) => setDocNotes(e.target.value)}
-              placeholder="Official domain confirmation details"
-              className="w-full rounded-[4px] border border-[#D1D5DB] bg-white p-3.5 text-sm outline-none focus:border-[#0A65CC]"
-            />
-          </div>
-          <button type="submit" className="rounded-[4px] bg-[#18191C] px-7 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#0A65CC]">
-            Submit Verification
-          </button>
-        </form>
+
+          <form onSubmit={submitVerification} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-3">
+              <div>
+                <h2 className="text-base font-bold text-[#18191C]">Company Verification</h2>
+                <p className="text-xs text-[#5E6670]">Submit official registration details to verify your organization badge.</p>
+              </div>
+              <span className={`inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-[11px] font-bold uppercase ${
+                dash?.organization.verification_status === "verified"
+                  ? "bg-[#E7F0FA] text-[#0A65CC]"
+                  : "bg-amber-50 text-amber-800"
+              }`}>
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {dash?.organization.verification_status || "Pending"}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Registration Number</label>
+              <input
+                required
+                minLength={3}
+                value={regRef}
+                onChange={(e) => setRegRef(e.target.value)}
+                placeholder="CIN / GSTIN / Company Registration Number"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-[#18191C]">Verification Notes</label>
+              <textarea
+                required
+                minLength={5}
+                rows={3}
+                value={docNotes}
+                onChange={(e) => setDocNotes(e.target.value)}
+                placeholder="Official domain confirmation details"
+                className="w-full rounded-[4px] border border-[#D1D5DB] bg-white p-3.5 text-sm outline-none focus:border-[#0A65CC]"
+              />
+            </div>
+            <button type="submit" className="rounded-[4px] bg-[#18191C] px-7 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#0A65CC]">
+              Submit Verification
+            </button>
+          </form>
+        </div>
       )}
         </div>
       </div>

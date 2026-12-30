@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { apiFetch, type JobItem } from "@/lib/api";
 import { useAuth } from "@/components/AuthContext";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { useRealtimeTopics, useSupabaseTableChanges } from "@/lib/realtime";
 
 const JOBS_PER_PAGE = 9;
@@ -104,8 +105,26 @@ function JobsPageInner({
   const urlCity = searchParams.get("city") || defaultCity;
   const urlMode = searchParams.get("work_mode") || defaultMode;
   const urlEmpType = searchParams.get("employment_type") || "";
+  const urlTags = searchParams.get("tags") || "";
   const urlCategory = (searchParams.get("category") || "").toLowerCase();
   const urlDemand = (searchParams.get("demand") || "").toLowerCase();
+
+  const parseCsv = (raw: string) =>
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const parseCatsFromUrl = (modeStr: string, empStr: string, tagsStr: string) => {
+    const out: string[] = [];
+    for (const m of parseCsv(modeStr)) out.push(formatLabel(m));
+    for (const e of parseCsv(empStr)) out.push(formatLabel(e));
+    for (const t of parseCsv(tagsStr)) {
+      const lbl = formatLabel(t);
+      if (!out.includes(lbl)) out.push(lbl);
+    }
+    return out;
+  };
 
   const [liveJobs, setLiveJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,34 +139,44 @@ function JobsPageInner({
   const [activeQuery, setActiveQuery] = useState(urlQ);
   const [activeCategory, setActiveCategory] = useState(urlCategory);
   const [activeDemand, setActiveDemand] = useState(urlDemand);
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(() => {
-    const init: string[] = [];
-    if (urlMode) init.push(formatLabel(urlMode));
-    if (urlEmpType) init.push(formatLabel(urlEmpType));
-    return init;
-  });
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
+    parseCatsFromUrl(urlMode, urlEmpType, urlTags)
+  );
   const [selectedLocations, setSelectedLocations] = useState<string[]>(() =>
-    urlCity ? [urlCity] : []
+    parseCsv(urlCity)
   );
   const [page, setPage] = useState(1);
 
-  // Keep filter state synchronized when navigating between navbar Jobs dropdown links
+  // Sync filter state ONLY on external URL navigations (e.g., navbar Jobs dropdown clicks),
+  // never wiping local multi-select checkboxes during our own URL updates.
   const paramsKey = searchParams.toString();
-  const [lastParamsKey, setLastParamsKey] = useState(paramsKey);
-  if (paramsKey !== lastParamsKey) {
-    setLastParamsKey(paramsKey);
-    setSearchInput(urlQ);
-    setActiveQuery(urlQ);
-    setCityInput(urlCity);
-    setActiveCategory(urlCategory);
-    setActiveDemand(urlDemand);
-    const nextCats: string[] = [];
-    if (urlMode) nextCats.push(formatLabel(urlMode));
-    if (urlEmpType) nextCats.push(formatLabel(urlEmpType));
-    setSelectedCategories(nextCats);
-    setSelectedLocations(urlCity ? [urlCity] : []);
+  const lastSyncedKeyRef = React.useRef(paramsKey);
+  const internalNavRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (internalNavRef.current !== null && paramsKey === internalNavRef.current) {
+      internalNavRef.current = null;
+      lastSyncedKeyRef.current = paramsKey;
+      return;
+    }
+    if (paramsKey === lastSyncedKeyRef.current) return;
+    lastSyncedKeyRef.current = paramsKey;
+    const nextQ = searchParams.get("q") || "";
+    const nextCity = searchParams.get("city") || defaultCity;
+    const nextMode = searchParams.get("work_mode") || defaultMode;
+    const nextEmp = searchParams.get("employment_type") || "";
+    const nextTags = searchParams.get("tags") || "";
+    const nextCat = (searchParams.get("category") || "").toLowerCase();
+    const nextDemand = (searchParams.get("demand") || "").toLowerCase();
+    setSearchInput(nextQ);
+    setActiveQuery(nextQ);
+    setCityInput(nextCity);
+    setActiveCategory(nextCat);
+    setActiveDemand(nextDemand);
+    setSelectedCategories(parseCatsFromUrl(nextMode, nextEmp, nextTags));
+    setSelectedLocations(parseCsv(nextCity));
     setPage(1);
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramsKey, defaultCity, defaultMode]);
 
   const loadJobs = useCallback(async () => {
     setError("");
@@ -192,7 +221,7 @@ function JobsPageInner({
     void loadJobs();
   });
 
-  // Sync URL query params softly for shareability
+  // Sync ALL selected filters to the URL (comma-separated) without dropping multi-select options
   const syncUrl = useCallback(
     (
       qVal: string,
@@ -205,23 +234,26 @@ function JobsPageInner({
       if (qVal.trim()) params.set("q", qVal.trim());
       if (catKey) params.set("category", catKey);
       if (demandKey) params.set("demand", demandKey);
-      if (locs.length === 1) params.set("city", locs[0]);
-      const modeMatches = cats.filter((c) =>
-        ["Remote", "Hybrid", "Onsite"].includes(c)
-      );
-      if (modeMatches.length === 1) {
-        params.set("work_mode", modeMatches[0].toLowerCase());
-      }
-      const empMatches = cats.filter((c) =>
-        ["Full Time", "Part Time", "Internship", "Contract"].includes(c)
-      );
-      if (empMatches.length === 1) {
-        params.set("employment_type", empMatches[0].toLowerCase().replace(" ", "_"));
-      }
-      const qs = params.toString();
+      if (locs.length > 0) params.set("city", locs.join(","));
+
+      const knownModes = new Set(["Remote", "Hybrid", "Onsite"]);
+      const knownEmps = new Set(["Full Time", "Part Time", "Internship", "Contract"]);
+      const modeMatches = cats.filter((c) => knownModes.has(c)).map((c) => c.toLowerCase());
+      const empMatches = cats
+        .filter((c) => knownEmps.has(c))
+        .map((c) => c.toLowerCase().replace(/\s+/g, "_"));
+      const extraTags = cats
+        .filter((c) => !knownModes.has(c) && !knownEmps.has(c))
+        .map((c) => c.toLowerCase().replace(/\s+/g, "_"));
+
+      if (modeMatches.length > 0) params.set("work_mode", modeMatches.join(","));
+      if (empMatches.length > 0) params.set("employment_type", empMatches.join(","));
+      if (extraTags.length > 0) params.set("tags", extraTags.join(","));
+
       const nextKey = params.toString();
-      setLastParamsKey(nextKey);
-      router.replace(qs ? `/jobs?${qs}` : "/jobs", { scroll: false });
+      internalNavRef.current = nextKey;
+      lastSyncedKeyRef.current = nextKey;
+      router.replace(nextKey ? `/jobs?${nextKey}` : "/jobs", { scroll: false });
     },
     [router]
   );
@@ -400,7 +432,7 @@ function JobsPageInner({
         onSubmit={handleSearchSubmit}
         className="naukri-search-bar mb-9 flex flex-col gap-2 rounded-lg border border-[#E4E5E8] bg-white p-2 sm:flex-row sm:items-center sm:gap-0"
       >
-        <div className="flex flex-1 items-center gap-2.5 px-3 py-1.5">
+        <div className="flex flex-[1.15] min-w-0 items-center gap-2.5 px-3 py-1.5">
           <Search className="h-4 w-4 shrink-0 text-[#0A65CC]" />
           <input
             value={searchInput}
@@ -410,7 +442,7 @@ function JobsPageInner({
           />
         </div>
         <div className="hidden h-7 w-px bg-[#E4E5E8] sm:mx-2 sm:block" />
-        <div className="flex items-center gap-2 px-3 py-1.5 sm:w-52">
+        <div className="flex items-center gap-2 px-3 py-1.5 sm:flex-[0.85] sm:min-w-[260px]">
           <MapPin className="h-4 w-4 shrink-0 text-[#0A65CC]" />
           <input
             value={cityInput}
@@ -421,7 +453,7 @@ function JobsPageInner({
         </div>
         <button
           type="submit"
-          className="rounded-[6px] bg-[#0A65CC] px-7 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0852A6]"
+          className="shrink-0 rounded-[6px] bg-[#0A65CC] px-7 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0852A6]"
         >
           Search
         </button>
@@ -651,15 +683,13 @@ function JobsPageInner({
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <div
-                            style={{
-                              backgroundColor: job.badgeBg || palette.bg,
-                              color: job.badgeColor || palette.color,
-                            }}
-                            className="flex h-11 w-11 items-center justify-center rounded-md text-base font-extrabold"
-                          >
-                            {(job.company_name || "M")[0]?.toUpperCase()}
-                          </div>
+                          <CompanyLogo
+                            name={job.company_name}
+                            logoUrl={job.company_logo_url}
+                            badgeBg={job.badgeBg || palette.bg}
+                            badgeColor={job.badgeColor || palette.color}
+                            size="md"
+                          />
                           <div className="flex items-center gap-1.5">
                             {job.company_verified && (
                               <span

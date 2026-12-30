@@ -90,7 +90,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="MHAstry™ API",
     version="1.0.0",
-    description="BRIDGING TALENT & OPPORTUNITIES — Backend API",
+    description="The Future of Career Connections. — Backend API",
     lifespan=lifespan,
 )
 app.state.limiter = limiter
@@ -140,6 +140,8 @@ if settings.app_env.lower() != "production":
         "http://127.0.0.1:3001",
         "http://localhost:3002",
         "http://127.0.0.1:3002",
+        "http://localhost:3005",
+        "http://127.0.0.1:3005",
     ):
         if dev_origin not in origins:
             origins.append(dev_origin)
@@ -210,4 +212,4 @@ def health():
 
 @app.get("/")
 def root():
-    return {"brand": "MHAstry™", "tagline": "BRIDGING TALENT & OPPORTUNITIES", "docs": "/docs", "api_prefix": settings.api_prefix}
+    return {"brand": "MHAstry™", "tagline": "The Future of Career Connections.", "docs": "/docs", "api_prefix": settings.api_prefix}

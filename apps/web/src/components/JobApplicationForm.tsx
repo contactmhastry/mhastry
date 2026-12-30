@@ -441,7 +441,7 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
           <button
             type="button"
             onClick={() => setPreviewMode(false)}
-            className="rounded-xl border border-[#DCE6F5] bg-white py-2.5 font-bold text-[#061A48]"
+            className="rounded-[6px] border border-[#E4E5E8] bg-white px-5 py-2.5 text-sm font-semibold text-[#18191C] transition hover:border-[#0A65CC] hover:text-[#0A65CC]"
           >
             ← Edit Details
           </button>
@@ -449,7 +449,7 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
             type="button"
             disabled={submitting}
             onClick={() => void submitApplication()}
-            className="mastry-ribbon-gradient rounded-xl py-2.5 font-bold text-white disabled:opacity-50"
+            className="rounded-[6px] bg-[#0A65CC] px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0852A6] disabled:opacity-50"
           >
             {submitting ? "Submitting..." : "Confirm & Submit"}
           </button>
@@ -903,14 +903,14 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
       {error && <p className="font-semibold text-red-600">{error}</p>}
       {notice && <p className="font-semibold text-emerald-700">{notice}</p>}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2.5 pt-2">
         <button
           type="button"
           disabled={savingDraft}
           onClick={() => void saveDraft()}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE6F5] bg-white px-3.5 py-2.5 text-xs font-bold text-[#061A48] hover:bg-[#F8FAFE]"
+          className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#E4E5E8] bg-white px-4 py-2.5 text-sm font-semibold text-[#18191C] transition hover:border-[#0A65CC] hover:text-[#0A65CC] disabled:opacity-50"
         >
-          <Save className="h-3.5 w-3.5" />
+          <Save className="h-4 w-4" />
           {savingDraft ? "Saving..." : "Save Draft"}
         </button>
         <button
@@ -924,16 +924,16 @@ export function JobApplicationForm({ jobId, companyName, onSubmitted }: Props) {
             setError("");
             setPreviewMode(true);
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#075BCC]/30 bg-[#EFF7FF] px-3.5 py-2.5 text-xs font-bold text-[#075BCC] hover:bg-[#DCEBFF]"
+          className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#CEE0F5] bg-[#E7F0FA] px-4 py-2.5 text-sm font-semibold text-[#0A65CC] transition hover:bg-[#D5E6FA]"
         >
-          <Eye className="h-3.5 w-3.5" />
+          <Eye className="h-4 w-4" />
           Preview
         </button>
         <button
           type="button"
           disabled={submitting || !consent}
           onClick={() => void submitApplication()}
-          className="flex-1 rounded-xl bg-[#061A48] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#075BCC] disabled:opacity-50"
+          className="flex-1 rounded-[6px] bg-[#0A65CC] px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0852A6] disabled:opacity-50"
         >
           {submitting ? "Submitting..." : "Submit Application"}
         </button>

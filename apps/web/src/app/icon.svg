@@ -1,8 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#FFFFFF"/>
-  <path d="M12 46V21L26 35L42 19V46L34 40V30L26 38L18 30V41L12 46Z" fill="#061A48"/>
-  <path d="M26 35L42 19V30L26 42V35Z" fill="#079BEA"/>
-  <path d="M31 12L42 7L53 12L42 17L31 12Z" fill="#061A48"/>
-  <path d="M49 14V21" stroke="#E0B03C" stroke-width="2" stroke-linecap="round"/>
-  <path d="M10 47C24 52 43 44 52 26" stroke="#E0B03C" stroke-width="3.2" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1364 1364">
+  <defs>
+    <linearGradient id="m-left" x1="150" y1="780" x2="300" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#255EEA"/>
+      <stop offset="1" stop-color="#1C3BC9"/>
+    </linearGradient>
+    <linearGradient id="m-main" x1="60" y1="400" x2="900" y2="780" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#149AF1"/>
+      <stop offset="0.45" stop-color="#0DACF7"/>
+      <stop offset="0.65" stop-color="#1299EF"/>
+      <stop offset="1" stop-color="#08BEFB"/>
+    </linearGradient>
+    <linearGradient id="m-rise" x1="740" y1="760" x2="1180" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1C3DCF"/>
+      <stop offset="0.38" stop-color="#157FE9"/>
+      <stop offset="0.75" stop-color="#06BBFA"/>
+      <stop offset="1" stop-color="#00CCFF"/>
+    </linearGradient>
+    <linearGradient id="m-right" x1="1080" y1="370" x2="1230" y2="870" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F42D2"/>
+      <stop offset="0.4" stop-color="#2072E6"/>
+      <stop offset="1" stop-color="#00CCFF"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 204)">
+    <path fill="url(#m-right)" d="M1110 354C1225 487 1300 665 1300 877L1120 877C1120 735 1080 610 1006 514L982 514L1090 350Z"/>
+    <path fill="url(#m-left)" d="M64 877C64 718 100 580 171 469C196 448 222 442 255 442C300 442 330 470 356 514C282 612 240 735 240 877Z"/>
+    <path fill="url(#m-main)" d="M171 469C220 385 265 308 358 308C420 308 460 340 490 386L684 672L1073 79L1288 79L816 800C784 852 743 877 685 877C632 877 593 855 566 817L356 514C330 470 300 442 255 442C222 442 196 448 171 469Z"/>
+    <path fill="url(#m-rise)" d="M684 672L1073 79L1288 79L874 712C848 735 818 744 783 744C741 744 710 716 684 672Z"/>
+  </g>
 </svg>

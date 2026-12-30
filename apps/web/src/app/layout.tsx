@@ -17,7 +17,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MHAstry™ — Bridging Talent & Opportunities",
+  title: "MHAstry™ — The Future of Career Connections.",
   description:
     "Verified career and recruitment launchpad for Students and Recruiters, powered by one unified MHAstry AI.",
 };

@@ -12,6 +12,17 @@ export const API_BASE_URL = (() => {
 
 export const API_V1 = API_BASE_URL ? `${API_BASE_URL}/api/v1` : "/api/v1";
 
+export function resolveAssetUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/")) {
+    return API_BASE_URL ? `${API_BASE_URL}${trimmed}` : trimmed;
+  }
+  return trimmed;
+}
+
 const TOKEN_STORAGE_KEY = "mastry_access_token";
 
 export function getStoredToken(): string | null {
@@ -171,6 +182,7 @@ export interface JobItem {
   id: string;
   organization_id: string;
   company_name: string;
+  company_logo_url?: string | null;
   company_verified: boolean;
   title: string;
   slug: string;

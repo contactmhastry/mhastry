@@ -44,6 +44,11 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
+class VerifyResetCodeRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=4, max_length=12)
+
+
 class ResetPasswordRequest(BaseModel):
     email: EmailStr
     code: str

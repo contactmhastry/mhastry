@@ -136,6 +136,7 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
                   type="email"
                   autoComplete="email"
                   required
+                  suppressHydrationWarning
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={isRecruiter ? "talent@company.com" : "you@example.com"}
@@ -165,6 +166,7 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   required
+                  suppressHydrationWarning
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
@@ -172,6 +174,7 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
                 />
                 <button
                   type="button"
+                  suppressHydrationWarning
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   className="absolute right-2.5 top-2 rounded-lg p-1 text-[#5A6B8C] hover:bg-slate-200/60 hover:text-[#061A48]"
@@ -197,6 +200,7 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
 
             <button
               type="submit"
+              suppressHydrationWarning
               disabled={loading || Boolean(emailWarning)}
               className="mastry-ribbon-gradient w-full rounded-xl py-3 text-sm font-bold text-white shadow-sm transition hover:opacity-95 disabled:opacity-50"
             >
@@ -206,6 +210,7 @@ export function RoleLoginForm({ role }: { role: LoginRole }) {
 
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => void handleGoogleOAuth()}
             className="mt-3 w-full rounded-xl border border-[#DCE6F5] bg-white py-2.5 text-xs font-bold text-[#061A48] hover:bg-[#F8FAFE]"
           >

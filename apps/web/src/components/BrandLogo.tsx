@@ -19,16 +19,16 @@ export function BrandLogo({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/brand/mhastry-logo.png"
-        alt="MHAstry™ — Bridging Talent & Opportunities"
-        width={1753}
-        height={408}
+        src="/brand/mhastry-logo.svg"
+        alt="MHAstry™ — The Future of Career Connections."
+        width={928}
+        height={252}
         decoding="sync"
         fetchPriority="high"
         className={
           compact
-            ? "h-9 w-auto max-w-[190px] object-contain sm:h-10 sm:max-w-[215px]"
-            : "h-10 w-auto max-w-[195px] object-contain sm:h-11 sm:max-w-[225px]"
+            ? "h-8 w-auto max-w-[165px] object-contain sm:h-9 sm:max-w-[185px]"
+            : "h-9 w-auto max-w-[175px] object-contain sm:h-10 sm:max-w-[200px]"
         }
       />
     </div>
