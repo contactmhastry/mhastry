@@ -1,0 +1,60 @@
+# Docker Compose for Free Redis Alternatives
+# Choose one of the services below based on your preference
+
+version: '3.8'
+
+services:
+  # Option 1: Standard Redis (most compatible)
+  redis:
+    image: redis:7-alpine
+    container_name: mastry-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Option 2: KeyDB (faster, drop-in Redis replacement)
+  # Uncomment to use instead of standard Redis
+  # keydb:
+  #   image: eqalpha/keydb:latest
+  #   container_name: mastry-keydb
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - keydb_data:/data
+  #   command: keydb-server --appendonly yes
+  #   restart: unless-stopped
+  #   healthcheck:
+  #     test: ["CMD", "keydb-cli", "ping"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+
+  # Option 3: DragonflyDB (modern, high-performance)
+  # Uncomment to use instead of standard Redis
+  # dragonfly:
+  #   image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+  #   container_name: mastry-dragonfly
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - dragonfly_data:/data
+  #   command: --dir /data
+  #   restart: unless-stopped
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+
+volumes:
+  redis_data:
+  # keydb_data:
+  # dragonfly_data:

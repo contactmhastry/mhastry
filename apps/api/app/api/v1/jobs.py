@@ -43,6 +43,7 @@ def serialize_job(job: Job, db: Session, viewer: Profile | None = None) -> dict:
         "id": job.id,
         "organization_id": job.organization_id,
         "company_name": org.name if org else "Company",
+        "company_logo_url": org.logo_url if org else None,
         "company_verified": bool(org and org.verification_status == "verified"),
         "title": job.title,
         "slug": job.slug,

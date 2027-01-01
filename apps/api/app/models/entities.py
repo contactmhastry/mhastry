@@ -263,6 +263,8 @@ class Organization(Base):
     city: Mapped[str | None] = mapped_column(String(120))
     state: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
+    logo_url: Mapped[str | None] = mapped_column(Text)
+    logo_storage_path: Mapped[str | None] = mapped_column(Text)
     verification_status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
     created_by: Mapped[str] = mapped_column(ForeignKey("profiles.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

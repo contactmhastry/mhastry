@@ -1,4 +1,4 @@
-# MHAstry™ — Bridging Talent & Opportunities
+# MHAstry™ — The Future of Career Connections.
 
 **Enterprise career, recruitment, opportunities, community, and unified AI platform connecting Candidates and Recruiters.**
 

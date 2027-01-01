@@ -13,7 +13,6 @@ import {
   Lock,
   LogOut,
   Menu,
-  Search,
   ShieldCheck,
   Sparkles,
   User,
@@ -80,7 +79,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const useRecruiterShell = isRecruiter || (onRecruiterRoute && !isAdmin);
 
   const showFooter = pathname === "/";
-  const showMiniSearch = !useRecruiterShell && pathname !== "/" && pathname !== "/jobs";
 
   const workspaceHref = isAdmin
     ? "/admin"
@@ -113,6 +111,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           heading: "Jobs in demand",
           items: [
             { label: "Fresher jobs", href: "/jobs?demand=fresher" },
+            { label: "Internships", href: "/jobs?employment_type=internship" },
             { label: "MNC jobs", href: "/jobs?demand=mnc" },
             { label: "Remote jobs", href: "/jobs?work_mode=remote" },
             { label: "Work from home jobs", href: "/jobs?work_mode=remote&demand=wfh" },
@@ -134,15 +133,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       ],
     },
     {
-      label: "Opportunities",
-      href: "/opportunities",
-      items: [
-        { label: "All Programs", desc: "Curated career programs", href: "/opportunities" },
-        { label: "Internships", desc: "Early-career experience roles", href: "/opportunities/internships" },
-        { label: "Fellowships", desc: "Structured research & leadership", href: "/opportunities/fellowships" },
-        { label: "Hackathons", desc: "Competitive innovation challenges", href: "/opportunities/hackathons" },
-        { label: "Scholarships", desc: "Merit and academic grants", href: "/opportunities/scholarships" },
-      ],
+      label: "Hackathons",
+      href: "/opportunities/hackathons",
     },
     {
       label: "Community",
@@ -372,16 +364,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
           {/* Right: Candidate Action Cluster */}
           <div className="hidden md:flex items-center gap-2.5">
-            {showMiniSearch && (
-              <Link
-                href="/jobs"
-                className="hidden lg:inline-flex items-center gap-2 rounded-full border border-[#E7E7F1] bg-[#F7F8FA] px-4 py-2 text-xs font-medium text-[#717B9E] transition hover:border-[#275DF5] hover:bg-white hover:text-[#121224]"
-              >
-                <Search className="h-3.5 w-3.5 text-[#275DF5]" />
-                Search jobs here…
-              </Link>
-            )}
-
             {loading ? (
               <div className="h-9 w-40 animate-pulse rounded-lg bg-slate-100" />
             ) : user ? (
@@ -484,15 +466,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                     </div>
                   )}
                 </div>
-
-                {/* Divider + Employers / Post Job */}
-                <span className="mx-2 h-6 w-px bg-[#D4D2D0]" aria-hidden="true" />
-                <Link
-                  href="/recruiter/login"
-                  className="whitespace-nowrap text-[13.5px] font-medium text-[#2D2D2D] transition hover:text-[#0A65CC]"
-                >
-                  Employers / Post Job
-                </Link>
               </div>
             ) : (
               <div className="flex items-center gap-2.5">
@@ -668,7 +641,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 <div className="lg:col-span-5">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0A65CC] shadow-xs">
                     <Sparkles className="h-3.5 w-3.5" />
-                    Bridging Talent &amp; Opportunities
+                    The Future of Career Connections.
                   </span>
                   <h2
                     className="mt-4 text-3xl font-bold tracking-tight text-[#18191C] sm:text-4xl"
@@ -761,8 +734,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                     </p>
                     <ul className="mt-4 space-y-2.5 text-xs font-medium text-blue-100/80">
                       <li><Link href="/jobs" className="transition hover:text-white">Verified Jobs</Link></li>
+                      <li><Link href="/jobs?employment_type=internship" className="transition hover:text-white">Internships</Link></li>
                       <li><Link href="/jobs/remote" className="transition hover:text-white">Remote Roles</Link></li>
-                      <li><Link href="/opportunities" className="transition hover:text-white">Opportunities</Link></li>
                       <li><Link href="/opportunities/hackathons" className="transition hover:text-white">Hackathons</Link></li>
                       <li><Link href="/opportunities/scholarships" className="transition hover:text-white">Scholarships</Link></li>
                       <li><Link href="/community" className="transition hover:text-white">Community</Link></li>

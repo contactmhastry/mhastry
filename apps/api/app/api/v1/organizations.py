@@ -4,12 +4,13 @@ import secrets
 from pathlib import Path
 from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from app.auth.dependencies import get_active_role_names, get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import validate_role_email
-from app.integrations.supabase_client import create_signed_private_url, upload_private_object
+from app.integrations.supabase_client import create_signed_private_url, get_supabase_admin, upload_private_object
 from app.models.entities import (
     AccountRoleRequest,
     AuditLog,
@@ -162,6 +163,7 @@ def get_my_organizations(user: Profile = Depends(get_current_user), db: Session 
             "city": org.city,
             "state": org.state,
             "description": org.description,
+            "logo_url": org.logo_url,
             "verification_status": org.verification_status,
             "my_role": m.role,
             "my_status": m.status,
@@ -223,6 +225,53 @@ async def submit_organization_verification(
         "organization_status": org.verification_status,
         "evidence_object_path": ov.evidence_object_path,
     }
+
+
+@router.get("/{org_id}/logo")
+def get_organization_logo(org_id: str, db: Session = Depends(get_db)):
+    """Serve an organization's uploaded company logo publicly (supports private Supabase Storage buckets)."""
+    org = db.get(Organization, org_id)
+    if not org or not org.logo_storage_path:
+        raise HTTPException(404, "Company logo not found.")
+
+    storage_path = org.logo_storage_path
+    ext = Path(storage_path.split("?", 1)[0]).suffix.lower()
+    mime_map = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }
+    media_type = mime_map.get(ext, "application/octet-stream")
+    headers = {
+        "Cache-Control": "public, max-age=86400",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+    if storage_path.startswith("supabase://"):
+        _, rest = storage_path.split("supabase://", 1)
+        if "/" not in rest:
+            raise HTTPException(404, "Company logo not found.")
+        bucket, obj_key = rest.split("/", 1)
+        client = get_supabase_admin()
+        if not client:
+            raise HTTPException(404, "Logo storage unavailable.")
+        try:
+            raw = client.storage.from_(bucket).download(obj_key)
+        except Exception as exc:
+            raise HTTPException(404, "Company logo not found.") from exc
+        return Response(content=raw, media_type=media_type, headers=headers)
+
+    p = Path(storage_path).resolve()
+    upload_root = Path(settings.upload_dir).resolve()
+    try:
+        p.relative_to(upload_root)
+    except ValueError as exc:
+        raise HTTPException(404, "Company logo not found.") from exc
+    if not p.exists() or not p.is_file():
+        raise HTTPException(404, "Company logo not found.")
+    return Response(content=p.read_bytes(), media_type=media_type, headers=headers)
 
 
 @router.get("/{org_id}/verification")

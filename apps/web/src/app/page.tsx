@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  Award,
   BadgeCheck,
   BriefcaseBusiness,
   Building2,
@@ -20,13 +19,13 @@ import {
   MapPin,
   Search,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
   Trophy,
   Users,
   X,
 } from "lucide-react";
 import { apiFetch, type JobItem, type PublicStats } from "@/lib/api";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { useRealtimeTopics, useSupabaseTableChanges } from "@/lib/realtime";
 
 const JOBS_PER_PAGE = 9;
@@ -61,7 +60,6 @@ export default function HomePage() {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
   const [page, setPage] = useState(1);
-  const [catSlide, setCatSlide] = useState(0);
 
   const refreshMarketplace = React.useCallback(async () => {
     try {
@@ -207,13 +205,13 @@ export default function HomePage() {
   const statCards = [
     { label: "Verified Jobs", value: stats ? stats.verified_jobs.toLocaleString("en-IN") : "—", icon: BriefcaseBusiness, featured: false, href: "/jobs" },
     { label: "Verified Employers", value: stats ? stats.verified_employers.toLocaleString("en-IN") : "—", icon: Building2, featured: true, href: "/jobs" },
-    { label: "Opportunities", value: stats ? stats.opportunities.toLocaleString("en-IN") : "—", icon: Trophy, featured: false, href: "/opportunities" },
+    { label: "Hackathons", value: stats ? stats.opportunities.toLocaleString("en-IN") : "—", icon: Trophy, featured: false, href: "/opportunities/hackathons" },
     { label: "Candidates", value: stats ? stats.students.toLocaleString("en-IN") : "—", icon: Users, featured: false, href: "/signup" },
   ];
 
   const hasFilters = Boolean(activeQuery || selectedCategories.length || selectedLocations.length);
 
-  const popularCategorySlides = useMemo(() => {
+  const popularCategories = useMemo(() => {
     const countFor = (needle: string) =>
       allJobs.filter(
         (j) =>
@@ -221,7 +219,7 @@ export default function HomePage() {
           j.employment_type?.toLowerCase() === needle
       ).length;
 
-    const allCats = [
+    return [
       {
         label: "Remote Roles",
         count: `${countFor("remote")} jobs`,
@@ -247,39 +245,10 @@ export default function HomePage() {
         label: "Internships",
         count: `${countFor("internship")} jobs`,
         desc: "Early-career internships and hands-on industry training programs.",
-        href: "/opportunities/internships",
+        href: "/jobs?employment_type=internship",
         icon: GraduationCap,
       },
-      {
-        label: "Fellowships",
-        count: "Explore",
-        desc: "Structured research, leadership, and career-accelerator fellowships.",
-        href: "/opportunities/fellowships",
-        icon: Award,
-      },
-      {
-        label: "Hackathons",
-        count: "Explore",
-        desc: "Competitive innovation challenges with native in-platform applications.",
-        href: "/opportunities/hackathons",
-        icon: Trophy,
-      },
-      {
-        label: "Scholarships",
-        count: "Explore",
-        desc: "Merit-based and academic grants published directly by organizations.",
-        href: "/opportunities/scholarships",
-        icon: Sparkles,
-      },
-      {
-        label: "Resume Studio",
-        count: "AI Tool",
-        desc: "Generate ATS-aligned PDF and Word resumes tailored to target roles.",
-        href: "/ai/resumes",
-        icon: FileCheck2,
-      },
     ];
-    return [allCats.slice(0, 4), allCats.slice(4, 8)];
   }, [allJobs]);
 
   return (
@@ -295,7 +264,7 @@ export default function HomePage() {
               <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-[#5E6670] sm:text-base">
                 Verified Hiring, Professional Community &amp;{" "}
                 <span className="font-semibold text-[#0A65CC]">One Unified AI</span> —
-                bridging talent and opportunities across one trusted platform.
+                the future of career connections across one trusted platform.
               </p>
 
               <form
@@ -337,32 +306,10 @@ export default function HomePage() {
               <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#767F8C]">
                 <span>Suggestion:</span>
                 <Link href="/jobs/remote" className="font-medium text-[#5E6670] hover:text-[#0A65CC]">Remote,</Link>
-                <Link href="/opportunities/internships" className="font-medium text-[#5E6670] hover:text-[#0A65CC]">Internships,</Link>
+                <Link href="/jobs?employment_type=internship" className="font-medium text-[#5E6670] hover:text-[#0A65CC]">Internships,</Link>
                 <Link href="/opportunities/hackathons" className="font-semibold text-[#0A65CC] hover:underline">Hackathons,</Link>
                 <Link href="/opportunities/scholarships" className="font-medium text-[#5E6670] hover:text-[#0A65CC]">Scholarships,</Link>
                 <Link href="/ai/resumes" className="font-medium text-[#5E6670] hover:text-[#0A65CC]">Resume Studio</Link>
-              </div>
-
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <Link
-                  href="/signup"
-                  className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#18191C] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#0A65CC]"
-                >
-                  Join MHAstry <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-                <Link
-                  href="/ai"
-                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#CEE0F5] bg-white px-4 py-2.5 text-xs font-semibold text-[#0A65CC] transition hover:bg-[#E7F0FA]"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Launch MHAstry AI
-                </Link>
-                <span className="text-xs text-[#767F8C]">
-                  Already registered?{" "}
-                  <Link href="/login" className="font-semibold text-[#0A65CC] hover:underline">
-                    Sign in
-                  </Link>
-                </span>
               </div>
             </div>
 
@@ -475,7 +422,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Popular Category Carousel (Blue Theme) */}
+          {/* Popular Category Grid (Blue Theme) */}
           <div>
             <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
               <div>
@@ -494,63 +441,28 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <div className="relative">
-              <button
-                type="button"
-                aria-label="Previous categories"
-                onClick={() => setCatSlide((s) => (s === 0 ? popularCategorySlides.length - 1 : s - 1))}
-                className="hidden sm:inline-flex absolute -left-4 top-1/2 z-10 h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#E4E5E8] bg-white text-[#5E6670] shadow-sm transition hover:border-[#0A65CC] hover:text-[#0A65CC]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {popularCategorySlides[catSlide].map((cat) => {
-                  const Icon = cat.icon;
-                  return (
-                    <Link
-                      key={cat.label}
-                      href={cat.href}
-                      className="group rounded-xl border border-[#E3ECF8] bg-[#F2F6FC] p-6 transition hover:border-[#0A65CC]/40 hover:bg-[#E7F0FA]/70 hover:shadow-[0_10px_28px_rgba(10,101,204,0.08)]"
-                    >
-                      <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#0A65CC] text-white shadow-xs transition group-hover:bg-[#0852A6]">
-                        <Icon className="h-5 w-5" />
-                      </span>
-                      <h3 className="mt-5 text-[15px] font-bold text-[#18191C] group-hover:text-[#0A65CC]">
-                        {cat.label}
-                      </h3>
-                      <p className="mt-1 text-xs font-medium text-[#5E6670]">{cat.count}</p>
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#767F8C]">
-                        {cat.desc}
-                      </p>
-                    </Link>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                aria-label="Next categories"
-                onClick={() => setCatSlide((s) => (s + 1) % popularCategorySlides.length)}
-                className="hidden sm:inline-flex absolute -right-4 top-1/2 z-10 h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#E4E5E8] bg-white text-[#5E6670] shadow-sm transition hover:border-[#0A65CC] hover:text-[#0A65CC]"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Carousel Dots */}
-            <div className="mt-6 flex items-center justify-center gap-2">
-              {popularCategorySlides.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  aria-label={`Category slide ${idx + 1}`}
-                  onClick={() => setCatSlide(idx)}
-                  className={`h-2 rounded-full transition-all ${
-                    idx === catSlide ? "w-5 bg-[#0A65CC]" : "w-2 bg-[#CBD5E1] hover:bg-[#94A3B8]"
-                  }`}
-                />
-              ))}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {popularCategories.map((cat) => {
+                const Icon = cat.icon;
+                return (
+                  <Link
+                    key={cat.label}
+                    href={cat.href}
+                    className="group rounded-xl border border-[#E3ECF8] bg-[#F2F6FC] p-6 transition hover:border-[#0A65CC]/40 hover:bg-[#E7F0FA]/70 hover:shadow-[0_10px_28px_rgba(10,101,204,0.08)]"
+                  >
+                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#0A65CC] text-white shadow-xs transition group-hover:bg-[#0852A6]">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <h3 className="mt-5 text-[15px] font-bold text-[#18191C] group-hover:text-[#0A65CC]">
+                      {cat.label}
+                    </h3>
+                    <p className="mt-1 text-xs font-medium text-[#5E6670]">{cat.count}</p>
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#767F8C]">
+                      {cat.desc}
+                    </p>
+                  </Link>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -720,12 +632,13 @@ export default function HomePage() {
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
-                            <div
-                              style={{ backgroundColor: job.badgeBg || "#E7F0FA", color: job.badgeColor || "#0A65CC" }}
-                              className="flex h-11 w-11 items-center justify-center rounded-md text-base font-extrabold"
-                            >
-                              {(job.company_name || "M")[0]?.toUpperCase()}
-                            </div>
+                            <CompanyLogo
+                              name={job.company_name}
+                              logoUrl={job.company_logo_url}
+                              badgeBg={job.badgeBg || "#E7F0FA"}
+                              badgeColor={job.badgeColor || "#0A65CC"}
+                              size="md"
+                            />
                             {job.company_verified && (
                               <span
                                 title="Verified employer"
@@ -900,7 +813,7 @@ export default function HomePage() {
                     What We Do
                   </h2>
                   <p className="mt-2.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#4B5B73]">
-                    Bridging Talent &amp; Opportunities
+                    The Future of Career Connections.
                   </p>
                   <p className="mt-5 max-w-[440px] text-[13px] leading-[1.7] text-[#4B5B73]">
                     MHAstry™ connects verified employers, ambitious candidates, and our centralized AI

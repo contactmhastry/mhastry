@@ -50,6 +50,7 @@ from app.schemas.payloads import (
     SendOtpRequest,
     SignupRequest,
     VerifyEmailRequest,
+    VerifyResetCodeRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -128,8 +129,8 @@ def _issue_otp(db: Session, user: Profile, purpose: str = "verify_email") -> tup
     return code, delivery
 
 
-def _check_otp(db: Session, user: Profile, code: str, purpose: str) -> EmailVerification:
-    """Validate an OTP: existence, attempt limit, expiry, hash match. Consumes on success."""
+def _check_otp(db: Session, user: Profile, code: str, purpose: str, *, consume: bool = True) -> EmailVerification:
+    """Validate an OTP: existence, attempt limit, expiry, hash match. Optionally consumes on success."""
     now = datetime.now(timezone.utc)
     rec = (
         db.query(EmailVerification)
@@ -151,7 +152,8 @@ def _check_otp(db: Session, user: Profile, code: str, purpose: str) -> EmailVeri
         db.commit()
         remaining = OTP_MAX_ATTEMPTS - rec.attempts
         raise HTTPException(400, f"Invalid code. {remaining} attempt{'s' if remaining != 1 else ''} remaining.")
-    rec.consumed_at = now  # atomic consume — reuse impossible
+    if consume:
+        rec.consumed_at = now  # atomic consume — reuse impossible
     return rec
 
 
@@ -683,15 +685,46 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
     }
 
 
+@router.post("/verify-reset-code")
+@limit("10/minute")
+def verify_reset_code(payload: VerifyResetCodeRequest, request: Request, db: Session = Depends(get_db)):
+    user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
+    if not user:
+        raise HTTPException(400, "Invalid or expired reset code.")
+    _check_otp(db, user, payload.code, "reset_password", consume=False)
+    return {"valid": True, "message": "Code verified. You can now set a new password."}
+
+
 @router.post("/reset-password")
 @limit("10/minute")
 def reset_password(payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
     user = db.query(Profile).filter_by(email=payload.email.lower().strip()).first()
     if not user:
         raise HTTPException(404, "Account not found.")
-    _check_otp(db, user, payload.code, "reset_password")
-    if not supabase_admin_configured():
+    _check_otp(db, user, payload.code, "reset_password", consume=True)
+    # Possessing the emailed 6-digit reset OTP also proves ownership of the email address.
+    # Confirm email in both Mongo/DB and Supabase Auth so immediate sign-in never fails with 400 email_not_confirmed.
+    user.email_verified = True
+    if supabase_admin_configured():
+        updated = update_supabase_auth_password(user.id, payload.new_password, email_confirm=True)
+        if not updated:
+            # Handle legacy/migrated accounts missing from Supabase Auth
+            created_id = create_supabase_auth_user(
+                email=user.email,
+                password=payload.new_password,
+                full_name=user.full_name,
+                account_type=resolve_primary_account_type(db, user),
+                email_confirm=True,
+                user_id=user.id,
+            )
+            if created_id:
+                confirm_supabase_auth_email(created_id)
+                updated = update_supabase_auth_password(created_id, payload.new_password, email_confirm=True)
+        if not updated:
+            user.password_hash = hash_password(payload.new_password)
+        else:
+            user.password_hash = None
+    else:
         user.password_hash = hash_password(payload.new_password)
     db.commit()
-    update_supabase_auth_password(user.id, payload.new_password)
     return {"message": "Password reset successfully."}

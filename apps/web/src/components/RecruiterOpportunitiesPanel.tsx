@@ -11,7 +11,6 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
-  GraduationCap,
   Mail,
   MapPin,
   Phone,
@@ -70,7 +69,6 @@ const CATEGORIES = [
   { value: "hackathon", label: "Hackathon", icon: Trophy, route: "/opportunities/hackathons", tone: "bg-[#FFF0F3] text-[#D6336C]" },
   { value: "scholarship", label: "Scholarship", icon: Award, route: "/opportunities/scholarships", tone: "bg-[#FDF6E3] text-[#9A6F00]" },
   { value: "fellowship", label: "Fellowship", icon: Award, route: "/opportunities/fellowships", tone: "bg-[#EEF4FF] text-[#275DF5]" },
-  { value: "internship", label: "Internship", icon: GraduationCap, route: "/opportunities/internships", tone: "bg-[#F5F0FF] text-[#6B46C1]" },
 ] as const;
 
 export function RecruiterOpportunitiesPanel({
@@ -87,7 +85,7 @@ export function RecruiterOpportunitiesPanel({
   const searchParams = useSearchParams();
   const preset = searchParams.get("category");
   const initialCat =
-    preset && ["hackathon", "scholarship", "fellowship", "internship"].includes(preset)
+    preset && ["hackathon", "scholarship", "fellowship"].includes(preset)
       ? (preset as RecruiterOpportunityRow["category"])
       : "hackathon";
 
@@ -324,10 +322,14 @@ export function RecruiterOpportunitiesPanel({
       <form onSubmit={handleCreate} className="max-w-3xl space-y-5">
         <div className="border-b border-[#E5E7EB] pb-4">
           <h1 className="text-lg font-bold text-[#18191C]">
-            Programs &amp; Events
+            Hackathons &amp; Events
           </h1>
           <p className="mt-1 text-xs text-[#5E6670]">
-            Publish hackathons, scholarships, fellowships, or internships directly to the Opportunities portal with in-platform applications routed straight to you.
+            Publish hackathons, scholarships, or fellowships with in-platform applications routed straight to you. To post an internship, use{" "}
+            <Link href="/recruiter/post-job" className="font-semibold text-[#0A65CC] hover:underline">
+              Add Job
+            </Link>{" "}
+            and select <strong>Internship</strong> as the employment type.
           </p>
         </div>
 

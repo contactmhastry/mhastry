@@ -16,7 +16,7 @@ from app.core.database import get_db
 from app.core.security import validate_role_email
 from app.integrations.email import email_configured, send_transactional_email
 from app.integrations.email_templates import application_status_email, interview_invite_email, org_verification_email
-from app.integrations.supabase_client import upload_private_object
+from app.integrations.supabase_client import delete_private_object, upload_private_object
 from app.models.entities import (
     Application,
     ApplicationAnswer,
@@ -66,6 +66,38 @@ from app.services.realtime import realtime_hub
 router = APIRouter(prefix="/recruiter", tags=["recruiter"])
 
 ALLOWED_STAGES = {"submitted", "under_review", "shortlisted", "assessment", "interview", "selected", "rejected"}
+ALLOWED_LOGO_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
+
+
+def _detect_logo_image(raw: bytes) -> tuple[str, str] | None:
+    """Validate raster image magic bytes and return (extension, mime_type)."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return None
+
+
+def _remove_logo_blob(storage_path: str | None) -> None:
+    if not storage_path:
+        return
+    try:
+        if storage_path.startswith("supabase://"):
+            _, rest = storage_path.split("supabase://", 1)
+            if "/" in rest:
+                bucket, obj_key = rest.split("/", 1)
+                delete_private_object(bucket, obj_key)
+        else:
+            p = Path(storage_path).resolve()
+            upload_root = Path(settings.upload_dir).resolve()
+            p.relative_to(upload_root)
+            if p.exists() and p.is_file():
+                p.unlink()
+    except Exception:
+        logger.warning("Could not remove previous company logo blob")
 
 
 def _notify_admins(db: Session, event: str, detail: str) -> None:
@@ -93,7 +125,7 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
     org, is_verified = get_member_org(user, db, "employer")
     if not is_verified:
         return {
-            "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
+            "organization": {"id": org.id, "name": org.name, "logo_url": org.logo_url, "verification_status": org.verification_status},
             "pending_verification": True,
             "active_jobs": 0,
             "total_jobs": 0,
@@ -114,7 +146,7 @@ def recruiter_dashboard(user: Profile = Depends(require_roles("recruiter", "empl
     for a in apps:
         counts_by_job[a.job_id] = counts_by_job.get(a.job_id, 0) + 1
     return {
-        "organization": {"id": org.id, "name": org.name, "verification_status": org.verification_status},
+        "organization": {"id": org.id, "name": org.name, "logo_url": org.logo_url, "verification_status": org.verification_status},
         "pending_verification": False,
         "active_jobs": sum(1 for j in jobs if j.status == "published"),
         "total_jobs": len(jobs),
@@ -172,6 +204,7 @@ def get_company(user: Profile = Depends(require_roles("recruiter", "employer_adm
         "city": org.city,
         "state": org.state,
         "description": org.description,
+        "logo_url": org.logo_url,
         "verification_status": org.verification_status,
         "team": [{"id": m.id, "user_id": m.user_id, "role": m.role, "status": m.status, "email": _member_email(m.user_id)} for m in members],
     }
@@ -682,7 +715,108 @@ def update_company(payload: CompanyUpdateRequest, user: Profile = Depends(requir
             setattr(org, field, val.strip() if isinstance(val, str) else val)
     db.add(AuditLog(actor_user_id=user.id, action="company_updated", resource_type="organization", resource_id=org.id))
     db.commit()
-    return {"id": org.id, "name": org.name, "verification_status": org.verification_status}
+    return {"id": org.id, "name": org.name, "logo_url": org.logo_url, "verification_status": org.verification_status}
+
+
+@router.post("/company/logo")
+async def upload_company_logo(
+    logo: UploadFile = File(...),
+    user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)),
+    db: Session = Depends(get_db),
+):
+    om = (
+        db.query(OrganizationMember)
+        .filter(
+            OrganizationMember.user_id == user.id,
+            OrganizationMember.status != "rejected",
+            OrganizationMember.role.in_(["employer_admin", "recruiter"]),
+        )
+        .first()
+    )
+    if not om:
+        raise HTTPException(403, "Active or pending employer membership required.")
+    org = db.get(Organization, om.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
+
+    filename = logo.filename or ""
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_LOGO_EXTS:
+        raise HTTPException(422, "Only PNG, JPG, JPEG, and WebP logos are allowed.")
+
+    raw = await logo.read()
+    if not raw:
+        raise HTTPException(422, "Logo file is empty.")
+    if len(raw) > MAX_LOGO_BYTES:
+        raise HTTPException(413, "Company logo must be 2 MB or smaller.")
+
+    detected = _detect_logo_image(raw)
+    if not detected:
+        raise HTTPException(422, "Invalid image file. Please upload a valid PNG, JPG, or WebP image.")
+    safe_ext, media_type = detected
+
+    token = uuid4().hex[:12]
+    bucket = "profile-avatars"
+    object_path = f"company-logos/{org.id}/{token}{safe_ext}"
+    upload_res = upload_private_object(bucket, object_path, raw, media_type)
+
+    old_storage_path = org.logo_storage_path
+    if upload_res.get("uploaded"):
+        new_storage_path = f"supabase://{bucket}/{object_path}"
+    else:
+        local_dir = Path(settings.upload_dir) / "company-logos" / org.id
+        local_dir.mkdir(parents=True, exist_ok=True)
+        local_path = local_dir / f"{token}{safe_ext}"
+        local_path.write_bytes(raw)
+        new_storage_path = str(local_path.resolve())
+
+    org.logo_storage_path = new_storage_path
+    org.logo_url = f"/api/v1/organizations/{org.id}/logo?v={token}"
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="company_logo_updated",
+            resource_type="organization",
+            resource_id=org.id,
+            detail={"provider": upload_res.get("provider", "local"), "content_type": media_type},
+        )
+    )
+    db.commit()
+
+    if old_storage_path and old_storage_path != new_storage_path:
+        _remove_logo_blob(old_storage_path)
+
+    return {"id": org.id, "logo_url": org.logo_url}
+
+
+@router.delete("/company/logo")
+def delete_company_logo(
+    user: Profile = Depends(require_roles("recruiter", "employer_admin", allow_pending=True)),
+    db: Session = Depends(get_db),
+):
+    om = (
+        db.query(OrganizationMember)
+        .filter(
+            OrganizationMember.user_id == user.id,
+            OrganizationMember.status != "rejected",
+            OrganizationMember.role.in_(["employer_admin", "recruiter"]),
+        )
+        .first()
+    )
+    if not om:
+        raise HTTPException(403, "Active or pending employer membership required.")
+    org = db.get(Organization, om.organization_id)
+    if not org:
+        raise HTTPException(404, "Organization not found.")
+
+    old_storage_path = org.logo_storage_path
+    org.logo_storage_path = None
+    org.logo_url = None
+    db.add(AuditLog(actor_user_id=user.id, action="company_logo_removed", resource_type="organization", resource_id=org.id))
+    db.commit()
+
+    _remove_logo_blob(old_storage_path)
+    return {"id": org.id, "logo_url": None}
 
 
 @router.post("/company/verification", status_code=201)

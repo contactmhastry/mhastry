@@ -91,14 +91,19 @@ def confirm_supabase_auth_email(user_id: str) -> None:
         logger.warning("Supabase Auth email_confirm update skipped: %s", exc)
 
 
-def update_supabase_auth_password(user_id: str, new_password: str) -> None:
+def update_supabase_auth_password(user_id: str, new_password: str, email_confirm: bool = False) -> bool:
     client = get_supabase_admin()
     if not client:
-        return
+        return False
+    payload: dict[str, Any] = {"password": new_password}
+    if email_confirm:
+        payload["email_confirm"] = True
     try:
-        client.auth.admin.update_user_by_id(user_id, {"password": new_password})
+        client.auth.admin.update_user_by_id(user_id, payload)
+        return True
     except Exception as exc:
-        logger.warning("Supabase Auth password update skipped: %s", exc)
+        logger.warning("Supabase Auth password update failed for %s: %s", user_id, exc)
+        return False
 
 
 def sign_in_supabase_with_password(email: str, password: str) -> dict[str, str] | None:
