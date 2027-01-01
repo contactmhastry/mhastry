@@ -110,7 +110,17 @@ function ToolWorkspace({ activeTab }: { activeTab: ToolTab }) {
   }, [activeTab, allowed, user]);
 
   useEffect(() => {
-    void loadWorkspaceData();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void loadWorkspaceData();
+
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+
   }, [loadWorkspaceData]);
 
   if (authLoading) return <LoadingWorkspace />;
