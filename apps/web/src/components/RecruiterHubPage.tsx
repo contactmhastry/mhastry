@@ -83,11 +83,6 @@ interface ApplicantRow {
 type TriageBucket = "shortlist" | "maybe" | "filtered_out" | "review_required";
 type TriageMode = "deterministic" | "hybrid_lexical_semantic" | "full_hybrid";
 
-const TRIAGE_MODES = [
-  { key: "deterministic", label: "Quick Screening", description: "Check resumes against the job's skills and eligibility requirements. No external AI processing." },
-  { key: "full_hybrid", label: "AI Screening", description: "Look beyond keywords to assess relevant experience, projects and practical skills. Requires AI setup; detailed review currently supports up to 5 scorable resumes." },
-] as const;
-
 const RUBRIC_LABELS: Record<string, string> = {
   practical_skill_application: "Practical application of skills",
   role_relevance: "Role relevance",
@@ -105,11 +100,43 @@ const STAGE_STATUS: Record<string, string> = {
   semantic_unavailable: "The experience review was not completed.",
 };
 
-function triageModeLabel(version: string) {
-  if (version === "full-hybrid-v1") return "AI Screening · Detailed review";
-  if (version === "lexical-semantic-v1") return "AI Screening · Experience review";
-  if (version === "deterministic-v1") return "Quick Screening";
-  return "Screening";
+function screeningResultLabel(version: string) {
+  if (version === "full-hybrid-v1") return "ATS + AI completed";
+  if (version === "lexical-semantic-v1") return "ATS + partial AI review";
+  return "ATS completed · AI unavailable";
+}
+
+// Explain the documented rubric ratings without inventing a model rationale.
+// The quoted lines below each rating are the actual validated resume evidence.
+function explainRubricRating(criterion: string, rating: number): string {
+  const descriptions: Record<string, string[]> = {
+    practical_skill_application: [
+      "No relevant practical use of the required skills was identified.",
+      "Limited evidence of practical use; skill lists or general claims alone do not demonstrate proficiency.",
+      "Some specific relevant tasks are documented, but they cover only part of the required practical skills.",
+      "Specific work demonstrates substantial relevant practical skills.",
+      "Documented tasks or deliverables demonstrate most of the required practical skills.",
+    ],
+    role_relevance: [
+      "No relevant role responsibilities were identified.",
+      "Only limited relevant responsibilities or general role claims are documented.",
+      "Some documented responsibilities fit the role, but the excerpt supports only a partial match.",
+      "Documented responsibilities provide strong evidence of fit for this role.",
+      "Documented responsibilities cover most of the role's important requirements.",
+    ],
+    project_and_responsibility_relevance: [
+      "No relevant project, deliverable or responsibility was identified.",
+      "Limited evidence of directly relevant projects or deliverables.",
+      "Some relevant projects or responsibilities are documented, but they cover only part of the job.",
+      "Documented projects and responsibilities cover substantial job requirements.",
+      "Documented projects and responsibilities align with most important job requirements.",
+    ],
+  };
+  return descriptions[criterion]?.[rating] ?? "Review the documented evidence for this rating.";
+}
+
+function formatScreeningScore(score: number | null) {
+  return score == null ? "Not scored" : `${score}/100`;
 }
 
 interface TriageCandidate {
@@ -225,7 +252,6 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   const [triageJobId, setTriageJobId] = useState("");
   const [triageShortlistThreshold, setTriageShortlistThreshold] = useState(80);
   const [triageMaybeThreshold, setTriageMaybeThreshold] = useState(55);
-  const [triageMode, setTriageMode] = useState<TriageMode>("deterministic");
   const [triageExternalConfirmed, setTriageExternalConfirmed] = useState(false);
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageResult, setTriageResult] = useState<TriageResponse | null>(null);
@@ -450,7 +476,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
       return;
     }
 
-    if (triageMode !== "deterministic" && !triageExternalConfirmed) {
+    if (!triageExternalConfirmed) {
       setError("Please confirm permission to share limited resume excerpts with the AI service.");
       return;
     }
@@ -469,8 +495,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           body: JSON.stringify({
             shortlist_threshold: triageShortlistThreshold,
             maybe_threshold: triageMaybeThreshold,
-            use_semantic: triageMode !== "deterministic",
-            use_llm_rubric: triageMode === "full_hybrid",
+            use_semantic: true,
+            use_llm_rubric: true,
           }),
         }
       );
@@ -1037,7 +1063,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                 <div>
                   <h2 className="text-xl font-bold text-[#18191C]">Smart Screening</h2>
                   <p className="mt-1 max-w-xl text-xs leading-relaxed text-[#5E6670]">
-                    Find candidates whose documented skills and qualifications match your job. You decide who moves forward.
+                    Compare ATS and AI job match scores in a single review. See the qualifications documented in each resume and what needs verification.
                   </p>
                 </div>
                 <Link href="/recruiter/applicants" className="rounded-[4px] border border-[#D1D5DB] px-3 py-2 text-xs font-semibold text-[#0A65CC] hover:bg-[#E7F0FA]">
@@ -1060,40 +1086,13 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
               </label>
 
               <fieldset className="space-y-3" disabled={triageLoading}>
-                <legend className="text-sm font-semibold text-[#18191C]">Choose a screening method</legend>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {TRIAGE_MODES.map((mode) => {
-                    const selected = mode.key === "deterministic" ? triageMode === "deterministic" : triageMode !== "deterministic";
-                    return (
-                      <label key={mode.key}
-                        className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${selected ? "border-[#0A65CC] bg-[#F0F6FF] ring-1 ring-[#0A65CC]" : "border-[#E5E7EB] hover:bg-[#F8FAFC]"}`}>
-                        <input type="radio" name="triage-mode" value={mode.key}
-                          checked={selected}
-                          className="mt-1 accent-[#0A65CC]"
-                          onChange={() => {
-                            setTriageMode(mode.key);
-                            setTriageExternalConfirmed(false);
-                            setTriageResult(null);
-                          }} />
-                        <span>
-                          <span className="flex items-center gap-2 text-sm font-bold text-[#18191C]">
-                            {mode.key === "full_hybrid" && <Sparkles className="h-4 w-4 text-[#0A65CC]" />}
-                            {mode.label}
-                          </span>
-                          <span className="mt-1.5 block text-xs leading-relaxed text-[#5E6670]">{mode.description}</span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {triageMode !== "deterministic" && (
-                  <label className="flex items-start gap-2 rounded-lg border border-[#D1D5DB] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-[#475569]">
-                    <input type="checkbox" checked={triageExternalConfirmed}
-                      onChange={(e) => setTriageExternalConfirmed(e.target.checked)}
-                      className="mt-0.5 accent-[#0A65CC]" />
-                    <span>I confirm my organization is authorized to share limited resume excerpts with Google Gemini for this screening. Personal information may still be present. AI screening requires administrator setup.</span>
-                  </label>
-                )}
+                <label className="flex items-start gap-2 rounded-lg border border-[#D1D5DB] bg-white p-3 text-xs leading-relaxed text-[#475569]">
+                  <input type="checkbox" checked={triageExternalConfirmed}
+                    onChange={(e) => setTriageExternalConfirmed(e.target.checked)}
+                    className="mt-0.5 accent-[#0A65CC]" />
+                  <span>I confirm my organization is authorized to share limited resume excerpts with Google Gemini for this screening. Personal information may still be present.</span>
+                </label>
+                <p className="text-xs text-[#5E6670]">Detailed AI review currently supports up to 5 scorable resumes per job. If AI cannot complete, available scores remain visible and incomplete assessments are clearly marked.</p>
               </fieldset>
 
               <details className="rounded-lg border border-[#E5E7EB] p-3">
@@ -1114,29 +1113,14 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                         className="w-full rounded-md border border-[#D1D5DB] px-3 py-2.5 text-sm outline-none focus:border-[#0A65CC]" />
                     </label>
                   </div>
-                  {triageMode !== "deterministic" && (
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-[#18191C]">AI review depth</span>
-                      <select value={triageMode}
-                        onChange={(e) => {
-                          setTriageMode(e.target.value === "hybrid_lexical_semantic" ? "hybrid_lexical_semantic" : "full_hybrid");
-                          setTriageExternalConfirmed(false);
-                          setTriageResult(null);
-                        }}
-                        className="w-full rounded-md border border-[#D1D5DB] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#0A65CC]">
-                        <option value="full_hybrid">Detailed review (experience and qualification assessment)</option>
-                        <option value="hybrid_lexical_semantic">Experience review only (up to 10 scorable resumes)</option>
-                      </select>
-                    </label>
-                  )}
                 </fieldset>
               </details>
 
               <div className="flex flex-wrap items-center gap-3">
-                <button type="button" disabled={triageLoading || (triageMode !== "deterministic" && !triageExternalConfirmed)} onClick={() => void runResumeTriage()}
+                <button type="button" disabled={triageLoading || !triageExternalConfirmed} onClick={() => void runResumeTriage()}
                   className="inline-flex items-center gap-2 rounded-md bg-[#0A65CC] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0852A6] disabled:opacity-60">
                   <Sparkles className="h-4 w-4" />
-                  {triageLoading ? "Reviewing applications…" : "Start Screening"}
+                  {triageLoading ? "Reviewing applications…" : "Screen Applicants"}
                 </button>
                 <span className="text-xs text-[#5E6670]">No applications are automatically shortlisted or rejected.</span>
               </div>
@@ -1149,14 +1133,14 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                       <p className="mt-1 text-sm text-[#474D6A]">{triageResult.job_title}</p>
                       <p className="text-xs text-[#5E6670]">{triageResult.total_applicants} applications reviewed</p>
                     </div>
-                    <p className="rounded bg-[#E7F0FA] px-2.5 py-1 text-xs font-semibold text-[#0A65CC]">{triageModeLabel(triageResult.scoring_version)}</p>
+                    <p className="rounded bg-[#E7F0FA] px-2.5 py-1 text-xs font-semibold text-[#0A65CC]">{screeningResultLabel(triageResult.scoring_version)}</p>
                   </div>
                   {[
                     { label: "Experience review", status: triageResult.semantic_status },
                     { label: "Detailed assessment", status: triageResult.rubric_status },
                   ].filter((stage) => stage.status && stage.status !== "not_requested" && stage.status !== "completed").map((stage) => (
                     <p key={stage.label} role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                      <strong>{stage.label} not completed:</strong> {STAGE_STATUS[stage.status] || "Evaluation unavailable."} These results use {triageModeLabel(triageResult.scoring_version)}.
+                      <strong>{stage.label} not completed:</strong> {STAGE_STATUS[stage.status] || "Evaluation unavailable."} Only completed assessments contribute to the results.
                     </p>
                   ))}
                   <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -1170,7 +1154,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                     ))}
                   </div>
                   <p className="text-xs leading-relaxed text-[#5E6670]">
-                    Select a group to review its candidates. Match scores reflect documented job requirements, not the likelihood of successful hiring. Lower matches remain available for review.
+                    Candidates are grouped by the completed overall match score and eligibility checks. Both scores describe documented job relevance, not hiring probability. All groups remain accessible.
                   </p>
                   <label className="block max-w-sm space-y-1">
                     <span className="text-xs font-semibold text-[#18191C]">Search this category</span>
@@ -1191,16 +1175,33 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                               <h4 className="text-sm font-bold text-[#18191C]">{candidate.candidate_name}</h4>
                               <p className="mt-1 text-xs text-[#5E6670]">Application stage: {candidate.application_status.replace(/_/g, " ")}</p>
                             </div>
-                            <div className="text-right">
-                              <p className="text-[11px] text-[#5E6670]">Job match score</p>
-                              <p className="text-xl font-bold tabular-nums text-[#18191C]">{candidate.score === null ? "Not scored" : `${candidate.score}/100`}</p>
+                          </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+                              <p className="text-xs font-semibold text-[#475569]">ATS match score</p>
+                              <p className="mt-1 text-2xl font-bold tabular-nums text-[#18191C]">{formatScreeningScore(candidate.deterministic_score)}</p>
+                              {candidate.deterministic_score != null && (
+                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#E5E7EB]" role="progressbar" aria-label="ATS match score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={candidate.deterministic_score}>
+                                  <div className="h-full rounded-full bg-[#64748B]" style={{ width: `${Math.max(0, Math.min(100, candidate.deterministic_score))}%` }} />
+                                </div>
+                              )}
+                              <p className="mt-2 text-xs text-[#5E6670]">Skills and keyword coverage</p>
+                            </div>
+                            <div className="rounded-lg border border-[#C9DDF7] bg-[#F0F6FF] p-4">
+                              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#0A65CC]"><Sparkles className="h-3.5 w-3.5" /> AI match score {candidate.scoring_mode === "hybrid_lexical_semantic" ? "(partial)" : ""}</p>
+                              <p className="mt-1 text-2xl font-bold tabular-nums text-[#0A65CC]">
+                                {candidate.score == null ? "Not scored" : candidate.scoring_mode === "deterministic" ? "Unavailable" : formatScreeningScore(candidate.score)}
+                              </p>
+                              {candidate.score != null && candidate.scoring_mode !== "deterministic" && (
+                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#DCE8F9]" role="progressbar" aria-label="AI match score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={candidate.score}>
+                                  <div className="h-full rounded-full bg-[#0A65CC]" style={{ width: `${Math.max(0, Math.min(100, candidate.score))}%` }} />
+                                </div>
+                              )}
+                              <p className="mt-2 text-xs text-[#475569]">
+                                {candidate.scoring_mode === "full_hybrid" ? "Skills, experience and detailed assessment" : candidate.scoring_mode === "hybrid_lexical_semantic" ? "Skills and experience relevance; detailed assessment incomplete" : "No completed AI score"}
+                              </p>
                             </div>
                           </div>
-                          {candidate.score !== null && (
-                            <div className="h-1.5 overflow-hidden rounded-full bg-[#E5E7EB]" role="progressbar" aria-label="Job match score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={candidate.score}>
-                              <div className={`h-full rounded-full ${candidate.bucket === "shortlist" ? "bg-emerald-600" : candidate.bucket === "maybe" ? "bg-amber-500" : "bg-[#64748B]"}`} style={{ width: `${Math.max(0, Math.min(100, candidate.score))}%` }} />
-                            </div>
-                          )}
                           {candidate.eligibility_status !== "pass" && candidate.score !== null && (
                             <p className="rounded-md bg-amber-50 p-2.5 text-xs font-medium text-amber-900">
                               {candidate.eligibility_status === "fail" ? "A job eligibility requirement was not met." : "Some eligibility information needs manual review."}
@@ -1211,9 +1212,9 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                               {candidate.score_status === "requirements_missing" ? "Job requirements need review before this resume can be scored." : candidate.document_validation.message}
                             </p>
                           ) : (
-                            <div className="grid gap-2 sm:grid-cols-2">
+                            <div className="grid gap-3 sm:grid-cols-2">
                               <div>
-                                <p className="mb-1 text-xs font-semibold text-[#18191C]">Matched requirements</p>
+                                <p className="mb-1 text-xs font-semibold text-[#18191C]">Skills found in resume</p>
                                 <div className="flex flex-wrap gap-1.5">
                                   {candidate.matched_keywords.length ? candidate.matched_keywords.map((skill) => (
                                     <span key={skill} className="rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">{skill}</span>
@@ -1221,7 +1222,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                                 </div>
                               </div>
                               <div>
-                                <p className="mb-1 text-xs font-semibold text-[#18191C]">Not found in resume</p>
+                                <p className="mb-1 text-xs font-semibold text-[#18191C]">Required skills not found in resume</p>
                                 <div className="flex flex-wrap gap-1.5">
                                   {candidate.missing_keywords.length ? candidate.missing_keywords.map((skill) => (
                                     <span key={skill} className="rounded bg-[#F1F2F4] px-2 py-1 text-[11px] text-[#475569]">{skill}</span>
@@ -1231,7 +1232,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                             </div>
                           )}
                           <details className="rounded-md border border-[#E5E7EB] p-3">
-                            <summary className="cursor-pointer text-xs font-semibold text-[#0A65CC]">Why this candidate matches</summary>
+                            <summary className="cursor-pointer text-xs font-semibold text-[#0A65CC]">ATS score explanation and eligibility</summary>
                             <div className="mt-3 space-y-3">
                               <p className="text-xs font-semibold text-[#18191C]">
                                 Eligibility: {candidate.score === null ? "Review required" : candidate.eligibility_status === "pass" ? "Passed configured checks" : candidate.eligibility_status === "fail" ? "A configured check failed" : "Unknown – manual review"}
@@ -1252,8 +1253,15 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                             </div>
                           </details>
                           {candidate.rubric_score != null && (
-                            <details className="rounded-md border border-[#E5E7EB] p-3">
-                              <summary className="cursor-pointer text-xs font-semibold text-[#0A65CC]">Detailed AI assessment</summary>
+                            <section className="rounded-lg border border-[#C9DDF7] p-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h5 className="text-sm font-semibold text-[#18191C]">AI score explanation</h5>
+                                <span className="text-xs font-semibold text-[#0A65CC]">Detailed assessment: {candidate.rubric_score}/100</span>
+                              </div>
+                              <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+                                The AI match combines the ATS score ({formatScreeningScore(candidate.deterministic_score)}), experience relevance ({formatScreeningScore(candidate.semantic_score)}) and detailed assessment ({formatScreeningScore(candidate.rubric_score)}).
+                              </p>
+                              <p className="mt-1 text-xs leading-relaxed text-[#5E6670]">These explanations interpret the AI ratings and show the supporting resume excerpts. A lower rating describes limited documented evidence, not a lack of ability.</p>
                               <div className="mt-3 space-y-3">
                                 {Object.entries(candidate.rubric_criteria || {}).map(([key, criterion]) => (
                                   <div key={key} className="space-y-1 rounded-md bg-[#F8FAFC] p-3">
@@ -1261,6 +1269,7 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                                       <p className="text-xs font-semibold text-[#18191C]">{RUBRIC_LABELS[key] || key.replace(/_/g, " ")}</p>
                                       <p className="text-xs font-bold tabular-nums text-[#18191C]">{criterion.rating}/4</p>
                                     </div>
+                                    <p className="text-xs leading-relaxed text-[#475569]">{explainRubricRating(key, criterion.rating)}</p>
                                     {criterion.evidence.map((line, index) => (
                                       <blockquote key={index} className="break-words border-l-2 border-[#CEE0F5] pl-3 text-xs leading-relaxed text-[#475569]">{line}</blockquote>
                                     ))}
@@ -1268,14 +1277,21 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
                                   </div>
                                 ))}
                               </div>
-                            </details>
+                            </section>
                           )}
                           {candidate.score !== null && (
                             <details className="rounded-md border border-[#E5E7EB] p-3">
-                              <summary className="cursor-pointer text-xs font-semibold text-[#474D6A]">How the match score was calculated</summary>
+                              <summary className="cursor-pointer text-xs font-semibold text-[#474D6A]">How the scores are calculated</summary>
+                              <p className="mt-2 text-xs leading-relaxed text-[#5E6670]">
+                                {candidate.scoring_mode === "full_hybrid"
+                                  ? "The AI match score uses 40% ATS match, 25% experience relevance and 35% detailed AI assessment. It can be higher or lower than the ATS score."
+                                  : candidate.scoring_mode === "hybrid_lexical_semantic"
+                                  ? "Partial AI match combines ATS and experience relevance in a 40:25 ratio. The detailed assessment did not complete."
+                                  : "Only the ATS match is available; no AI score has been calculated."}
+                              </p>
                               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                                 {[
-                                  { label: "Skills and job terms", value: candidate.deterministic_score },
+                                  { label: "ATS match", value: candidate.deterministic_score },
                                   { label: "Experience relevance", value: candidate.semantic_score },
                                   { label: "Detailed AI assessment", value: candidate.rubric_score },
                                 ].map((component) => (
