@@ -123,28 +123,11 @@ def muae_models(user: Profile = Depends(get_current_user), db: Session = Depends
 
 
 @router.post("/execute")
-def muae_execute(
-    payload: ExecuteRequest,
-    user: Profile = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    """Single canonical task execution route; user identity and roles come strictly from auth context."""
-    try:
-        return orchestrate_chat(
-            db,
-            user,
-            payload.prompt.strip(),
-            conversation_id=payload.conversation_id,
-            assistant_context=payload.assistant_context,
-            agent_id=payload.agent_id,
-            request_id=payload.request_id,
-        )
-    except PermissionError as exc:
-        raise HTTPException(403, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(503, str(exc)) from exc
+def muae_execute():
+    raise HTTPException(
+        status_code=410,
+        detail="AI chatbot has been discontinued.",
+    )
 
 
 @router.post("/evaluate")

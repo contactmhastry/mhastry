@@ -82,34 +82,108 @@ interface ApplicantRow {
   submitted_at: string;
 }
 
-interface AiShortlistCandidate {
+type TriageBucket = "shortlist" | "maybe" | "filtered_out" | "review_required";
+type TriageMode = "deterministic" | "hybrid_lexical_semantic" | "full_hybrid";
+
+const RUBRIC_LABELS: Record<string, string> = {
+  practical_skill_application: "Practical application of skills",
+  role_relevance: "Role relevance",
+  project_and_responsibility_relevance: "Projects and responsibilities",
+};
+
+const STAGE_STATUS: Record<string, string> = {
+  disabled: "AI screening has not been enabled by your administrator.",
+  provider_not_configured: "AI screening has not been set up yet.",
+  no_scorable_applications: "No resumes are ready to score.",
+  batch_limit: "There are too many candidates for this AI screening run.",
+  insufficient_excerpts: "Some resumes do not contain enough usable information.",
+  provider_unavailable: "The AI service could not complete the experience review.",
+  provider_or_validation_failed: "The detailed assessment could not be completed with supporting resume evidence.",
+  semantic_unavailable: "The experience review was not completed.",
+};
+
+function screeningResultLabel(version: string) {
+  if (version === "full-hybrid-v1") return "ATS + AI completed";
+  if (version === "lexical-semantic-v1") return "ATS + partial AI review";
+  return "ATS completed · AI unavailable";
+}
+
+// Explain the documented rubric ratings without inventing a model rationale.
+// The quoted lines below each rating are the actual validated resume evidence.
+function explainRubricRating(criterion: string, rating: number): string {
+  const descriptions: Record<string, string[]> = {
+    practical_skill_application: [
+      "No relevant practical use of the required skills was identified.",
+      "Limited evidence of practical use; skill lists or general claims alone do not demonstrate proficiency.",
+      "Some specific relevant tasks are documented, but they cover only part of the required practical skills.",
+      "Specific work demonstrates substantial relevant practical skills.",
+      "Documented tasks or deliverables demonstrate most of the required practical skills.",
+    ],
+    role_relevance: [
+      "No relevant role responsibilities were identified.",
+      "Only limited relevant responsibilities or general role claims are documented.",
+      "Some documented responsibilities fit the role, but the excerpt supports only a partial match.",
+      "Documented responsibilities provide strong evidence of fit for this role.",
+      "Documented responsibilities cover most of the role's important requirements.",
+    ],
+    project_and_responsibility_relevance: [
+      "No relevant project, deliverable or responsibility was identified.",
+      "Limited evidence of directly relevant projects or deliverables.",
+      "Some relevant projects or responsibilities are documented, but they cover only part of the job.",
+      "Documented projects and responsibilities cover substantial job requirements.",
+      "Documented projects and responsibilities align with most important job requirements.",
+    ],
+  };
+  return descriptions[criterion]?.[rating] ?? "Review the documented evidence for this rating.";
+}
+
+function formatScreeningScore(score: number | null) {
+  return score == null ? "Not scored" : `${score}/100`;
+}
+
+interface TriageCandidate {
   application_id: string;
   candidate_id: string;
   candidate_name: string;
-  candidate_email: string;
-  status: string;
-  ats_score: number;
-  stored_ats_score?: number | null;
-  eligibility_passed: boolean;
+  application_status: string;
+  resume_source: string;
+  score: number | null;
+  deterministic_score: number | null;
+  semantic_score: number | null;
+  rubric_score: number | null;
+  rubric_criteria: Record<string, { rating: number; evidence: string[]; weighted_score: number }>;
+  scoring_mode: TriageMode;
+  score_status: string;
+  bucket: TriageBucket;
+  eligibility_status: "pass" | "fail" | "unknown";
   eligibility_reasons: string[];
   matched_keywords: string[];
   missing_keywords: string[];
-  qualifies: boolean;
-  recommended_action: string;
-  fairness_note: string;
+  evidence: Record<string, string[]>;
+  document_validation: { status: string; message: string; scorable: boolean };
+  breakdown: { required_skill_match: number | null; job_keyword_coverage: number | null };
 }
 
-interface AiShortlistResponse {
+interface TriageResponse {
   job_id: string;
   job_title: string;
-  min_ats_score: number;
-  keywords_used: string[];
+  scoring_version: string;
+  semantic_status: string;
+  rubric_status: string;
+  shortlist_threshold: number;
+  maybe_threshold: number;
   total_applicants: number;
-  qualifying_count: number;
-  newly_shortlisted: number;
-  apply_shortlist: boolean;
-  candidates: AiShortlistCandidate[];
+  counts: Record<TriageBucket, number>;
+  candidates: TriageCandidate[];
+  advisory_only: boolean;
 }
+
+const TRIAGE_BUCKETS: { key: TriageBucket; label: string; style: string }[] = [
+  { key: "shortlist", label: "Strong Matches", style: "text-emerald-700" },
+  { key: "maybe", label: "Potential Matches", style: "text-amber-700" },
+  { key: "review_required", label: "Needs Manual Review", style: "text-[#475569]" },
+  { key: "filtered_out", label: "Lower Matches", style: "text-[#475569]" },
+];
 
 const STAGES = [
   { value: "under_review", label: "Under Review" },
@@ -176,12 +250,20 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
   // Company setup & verification state
   const [needsOrgSetup, setNeedsOrgSetup] = useState(false);
 
-  // HR AI Resume Shortlist state
-  const [shortlistJobId, setShortlistJobId] = useState("");
-  const [shortlistMinScore, setShortlistMinScore] = useState(65);
-  const [shortlistKeywords, setShortlistKeywords] = useState("");
-  const [shortlistLoading, setShortlistLoading] = useState(false);
-  const [shortlistResult, setShortlistResult] = useState<AiShortlistResponse | null>(null);
+  // Recruiter resume triage state
+  const [triageJobId, setTriageJobId] = useState("");
+  const [triageShortlistThreshold, setTriageShortlistThreshold] = useState(80);
+  const [triageMaybeThreshold, setTriageMaybeThreshold] = useState(55);
+  const [triageExternalConfirmed, setTriageExternalConfirmed] = useState(false);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageResult, setTriageResult] = useState<TriageResponse | null>(null);
+  const [triageBucket, setTriageBucket] = useState<TriageBucket>("shortlist");
+  const [triageSearch, setTriageSearch] = useState("");
+  const visibleTriageCandidates = (triageResult?.candidates ?? []).filter(
+    (candidate) =>
+      candidate.bucket === triageBucket &&
+      candidate.candidate_name.toLowerCase().includes(triageSearch.trim().toLowerCase())
+  );
   const [orgName, setOrgName] = useState("");
   const [orgWebsite, setOrgWebsite] = useState("");
   const [logoFile, setLogoFile] = useState<File | null>(null);
@@ -472,45 +554,58 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
     }
   }
 
-  async function runAiShortlist(applyShortlist: boolean) {
-    const activeJobId = shortlistJobId || dash?.jobs?.[0]?.id || "";
-    if (!activeJobId) {
-      setError("Please select a job requisition to execute AI resume shortlisting.");
+  async function runResumeTriage() {
+    const jobId = triageJobId || dash?.jobs?.[0]?.id || "";
+    if (!jobId) {
+      setError("Select a job before evaluating applicants.");
       return;
     }
-    setShortlistLoading(true);
+    if (
+      !Number.isInteger(triageMaybeThreshold) ||
+      !Number.isInteger(triageShortlistThreshold) ||
+      triageMaybeThreshold < 0 ||
+      triageShortlistThreshold > 100 ||
+      triageMaybeThreshold >= triageShortlistThreshold
+    ) {
+      setError("Enter whole-number match scores from 0 to 100, with the potential match score below the strong match score.");
+      return;
+    }
+
+    if (!triageExternalConfirmed) {
+      setError("Please confirm permission to share limited resume excerpts with the AI service.");
+      return;
+    }
+
+    setTriageLoading(true);
+    setTriageExternalConfirmed(false);
     setError("");
     setNotice("");
+    setTriageResult(null);
+    setTriageSearch("");
     try {
-      const keywords = shortlistKeywords
-        .split(",")
-        .map((k) => k.trim())
-        .filter(Boolean);
-      const res = await apiFetch<AiShortlistResponse>(`/recruiter/jobs/${activeJobId}/ai-shortlist`, {
-        method: "POST",
-        body: JSON.stringify({
-          min_ats_score: shortlistMinScore,
-          keywords,
-          apply_shortlist: applyShortlist,
-        }),
-      });
-      setShortlistResult(res);
-      if (applyShortlist) {
-        setNotice(
-          res.newly_shortlisted > 0
-            ? `${res.newly_shortlisted} qualifying candidate${res.newly_shortlisted === 1 ? "" : "s"} shortlisted for ${res.job_title}. Individual notifications have been queued.`
-            : `No additional candidates in Submitted or Under Review status met the ATS ≥ ${res.min_ats_score}/100 threshold.`
-        );
-        await loadAll();
-      } else {
-        setNotice(
-          `Evaluated ${res.total_applicants} applicant${res.total_applicants === 1 ? "" : "s"} for ${res.job_title}. ${res.qualifying_count} satisfy the ATS ≥ ${res.min_ats_score} and mandatory eligibility criteria.`
-        );
-      }
+      const response = await apiFetch<TriageResponse>(
+        `/recruiter/jobs/${jobId}/resume-triage`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            shortlist_threshold: triageShortlistThreshold,
+            maybe_threshold: triageMaybeThreshold,
+            use_semantic: true,
+            use_llm_rubric: true,
+          }),
+        }
+      );
+      setTriageResult(response);
+      setTriageBucket(
+        response.counts.shortlist > 0 ? "shortlist" :
+        response.counts.maybe > 0 ? "maybe" :
+        response.counts.review_required > 0 ? "review_required" : "shortlist"
+      );
+      setNotice(`Evaluated ${response.total_applicants} applications for ${response.job_title}. Application stages remain unchanged.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to complete AI resume shortlisting.");
+      setError(err instanceof Error ? err.message : "Unable to evaluate applications.");
     } finally {
-      setShortlistLoading(false);
+      setTriageLoading(false);
     }
   }
 
@@ -669,8 +764,8 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
     { k: "overview", label: "Manage Jobs", href: "/recruiter", icon: Home },
     { k: "post-job", label: "Add Job", href: "/recruiter/post-job", icon: PlusSquare },
     { k: "applicants", label: "View Applications", href: "/recruiter/applicants", icon: UserCheck },
-    { k: "opportunities", label: "Hackathons", href: "/recruiter/opportunities", icon: Trophy },
-    { k: "screening", label: "AI Talent Screening", href: "/recruiter/screening", icon: Sparkles },
+    { k: "opportunities", label: "Programs & Events", href: "/recruiter/opportunities", icon: Trophy },
+    { k: "screening", label: "Smart Screening", href: "/recruiter/screening", icon: Sparkles },
     { k: "verification", label: "Company Verification", href: "/recruiter/verification", icon: ShieldCheck },
   ] as const;
 
@@ -701,13 +796,6 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
 
             <div className="hidden lg:block my-4 mx-6 border-t border-[#E5E7EB]" />
 
-            <Link
-              href="/ai?agent=hiring-insights&prompt=Summarize%20my%20organization%20hiring%20pipeline%20and%20suggest%20next%20steps"
-              className="hidden lg:flex items-center gap-3 px-6 py-2.5 text-[13px] font-medium text-[#474D6A] hover:bg-[#F5F7FA] hover:text-[#18191C]"
-            >
-              <Sparkles className="h-[17px] w-[17px] text-[#0A65CC]" strokeWidth={1.8} />
-              <span>AI Assistant</span>
-            </Link>
             <Link
               href="/community"
               className="hidden lg:flex items-center gap-3 px-6 py-2.5 text-[13px] font-medium text-[#474D6A] hover:bg-[#F5F7FA] hover:text-[#18191C]"
@@ -932,12 +1020,6 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
         <form onSubmit={createJob} className="max-w-2xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-sm font-medium text-[#18191C]">Job Title</label>
-            <Link
-              href="/ai?agent=jd-assistant&prompt=Draft%20a%20clear%20job%20description%20with%20responsibilities%20and%20skills%20for%20our%20open%20role"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A65CC] hover:underline"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> Draft JD with MHAstry AI
-            </Link>
           </div>
           <input
             required
@@ -1117,146 +1199,265 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           {!dash || dash.jobs.length === 0 ? (
             <div className="rounded-[6px] border border-dashed border-[#D1D5DB] bg-white p-10 text-center text-sm text-[#5E6670]">
               <Sparkles className="mx-auto h-8 w-8 text-[#0A65CC]" />
-              <p className="mt-2 font-bold text-[#18191C]">Add a job first to run AI Talent Screening.</p>
-              <Link
-                href="/recruiter/post-job"
-                className="mt-4 inline-flex items-center gap-1.5 rounded-[4px] bg-[#18191C] px-6 py-2 text-xs font-semibold text-white hover:bg-[#0A65CC]"
-              >
+              <p className="mt-2 font-bold text-[#18191C]">Add a job before screening applicants.</p>
+              <Link href="/recruiter/post-job" className="mt-4 inline-flex rounded-[4px] bg-[#18191C] px-6 py-2 text-xs font-semibold text-white">
                 Add Job
               </Link>
             </div>
           ) : (
-            <section className="rounded-[6px] border border-[#E5E7EB] bg-white p-6 space-y-5">
-              <div className="border-b border-[#E5E7EB] pb-4">
-                <div className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#E7F0FA] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0A65CC]">
-                  <Sparkles className="h-3.5 w-3.5" /> AI Talent Screening
+            <section className="space-y-5 rounded-[6px] border border-[#E5E7EB] bg-white p-4 sm:p-6">
+              <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E7EB] pb-4">
+                <div>
+                  <h2 className="text-xl font-bold text-[#18191C]">Smart Screening</h2>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-[#5E6670]">
+                    Compare ATS and AI job match scores in a single review. See the qualifications documented in each resume and what needs verification.
+                  </p>
                 </div>
-                <h2 className="mt-2 text-lg font-bold text-[#18191C]">Rank &amp; Shortlist Candidates by ATS Alignment</h2>
-                <p className="mt-1 text-xs text-[#5E6670]">
-                  Advisory evaluation only. Mandatory eligibility criteria are verified independently, and no candidate is automatically rejected.
-                </p>
-              </div>
+                <Link href="/recruiter/applicants" className="rounded-[4px] border border-[#D1D5DB] px-3 py-2 text-xs font-semibold text-[#0A65CC] hover:bg-[#E7F0FA]">
+                  Manage applications
+                </Link>
+              </header>
 
-              <div className="grid gap-4 sm:grid-cols-12">
-                <label className="sm:col-span-4 space-y-1.5">
-                  <span className="text-xs font-semibold text-[#18191C]">Job Posting</span>
-                  <select
-                    value={shortlistJobId || dash.jobs[0]?.id || ""}
-                    onChange={(e) => {
-                      setShortlistJobId(e.target.value);
-                      setShortlistResult(null);
-                    }}
-                    className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-semibold text-[#18191C] outline-none focus:border-[#0A65CC]"
-                  >
-                    {dash.jobs.map((j) => (
-                      <option key={j.id} value={j.id}>
-                        {j.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="sm:col-span-5 space-y-1.5">
-                  <span className="text-xs font-semibold text-[#18191C]">Additional Keywords (Optional)</span>
-                  <input
-                    type="text"
-                    value={shortlistKeywords}
-                    onChange={(e) => setShortlistKeywords(e.target.value)}
-                    placeholder="Comma-separated criteria"
-                    className="w-full rounded-[4px] border border-[#D1D5DB] bg-white px-3 py-2 text-xs outline-none focus:border-[#0A65CC]"
-                  />
-                </label>
-
-                <label className="sm:col-span-3 space-y-1.5">
-                  <span className="flex items-center justify-between text-xs font-semibold text-[#18191C]">
-                    <span>Min ATS Score</span>
-                    <span className="font-mono text-[#0A65CC]">{shortlistMinScore}</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={40}
-                    max={95}
-                    step={5}
-                    value={shortlistMinScore}
-                    onChange={(e) => setShortlistMinScore(Number(e.target.value))}
-                    className="mt-2 w-full accent-[#0A65CC]"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  disabled={shortlistLoading}
-                  onClick={() => void runAiShortlist(false)}
-                  className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#0A65CC] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0852A6] disabled:opacity-60"
+              <label className="block space-y-1.5">
+                <span className="text-sm font-semibold text-[#18191C]">Which job are you hiring for?</span>
+                <select
+                  value={triageJobId || dash.jobs[0]?.id || ""}
+                  disabled={triageLoading}
+                  onChange={(e) => { setTriageJobId(e.target.value); setTriageExternalConfirmed(false); setTriageResult(null); }}
+                  className="w-full rounded-md border border-[#D1D5DB] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#0A65CC]"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {shortlistLoading ? "Evaluating Applicants…" : "Evaluate & Rank Applicants"}
+                  {dash.jobs.map((job) => (
+                    <option key={job.id} value={job.id}>{job.title}</option>
+                  ))}
+                </select>
+              </label>
+
+              <fieldset className="space-y-3" disabled={triageLoading}>
+                <label className="flex items-start gap-2 rounded-lg border border-[#D1D5DB] bg-white p-3 text-xs leading-relaxed text-[#475569]">
+                  <input type="checkbox" checked={triageExternalConfirmed}
+                    onChange={(e) => setTriageExternalConfirmed(e.target.checked)}
+                    className="mt-0.5 accent-[#0A65CC]" />
+                  <span>I confirm my organization is authorized to share limited resume excerpts with Google Gemini for this screening. Personal information may still be present.</span>
+                </label>
+                <p className="text-xs text-[#5E6670]">Detailed AI review currently supports up to 5 scorable resumes per job. If AI cannot complete, available scores remain visible and incomplete assessments are clearly marked.</p>
+              </fieldset>
+
+              <details className="rounded-lg border border-[#E5E7EB] p-3">
+                <summary className="cursor-pointer text-sm font-semibold text-[#474D6A]">Advanced settings</summary>
+                <fieldset disabled={triageLoading} className="mt-4 space-y-3">
+                  <p className="text-xs text-[#5E6670]">Adjust these scores to organize candidates into review groups. Candidates with missing or failed eligibility checks may be placed in other groups regardless of score.</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="space-y-1.5">
+                      <span className="text-xs font-semibold text-[#18191C]">Minimum score for Strong Matches</span>
+                      <input type="number" min={1} max={100} step={1} value={triageShortlistThreshold}
+                        onChange={(e) => { setTriageShortlistThreshold(Number(e.target.value)); setTriageExternalConfirmed(false); setTriageResult(null); }}
+                        className="w-full rounded-md border border-[#D1D5DB] px-3 py-2.5 text-sm outline-none focus:border-[#0A65CC]" />
+                    </label>
+                    <label className="space-y-1.5">
+                      <span className="text-xs font-semibold text-[#18191C]">Minimum score for Potential Matches</span>
+                      <input type="number" min={0} max={99} step={1} value={triageMaybeThreshold}
+                        onChange={(e) => { setTriageMaybeThreshold(Number(e.target.value)); setTriageExternalConfirmed(false); setTriageResult(null); }}
+                        className="w-full rounded-md border border-[#D1D5DB] px-3 py-2.5 text-sm outline-none focus:border-[#0A65CC]" />
+                    </label>
+                  </div>
+                </fieldset>
+              </details>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" disabled={triageLoading || !triageExternalConfirmed} onClick={() => void runResumeTriage()}
+                  className="inline-flex items-center gap-2 rounded-md bg-[#0A65CC] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0852A6] disabled:opacity-60">
+                  <Sparkles className="h-4 w-4" />
+                  {triageLoading ? "Reviewing applications…" : "Screen Applicants"}
                 </button>
-                {shortlistResult && shortlistResult.qualifying_count > 0 && (
-                  <button
-                    type="button"
-                    disabled={shortlistLoading}
-                    onClick={() => void runAiShortlist(true)}
-                    className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#18191C] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0A65CC] disabled:opacity-60"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Shortlist Qualifying ({shortlistResult.qualifying_count})
-                  </button>
-                )}
+                <span className="text-xs text-[#5E6670]">No applications are automatically shortlisted or rejected.</span>
               </div>
 
-              {shortlistResult && (
-                <div className="overflow-x-auto rounded-[6px] border border-[#E5E7EB]">
-                  {shortlistResult.candidates.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-[#767F8C]">
-                      No submitted applications are available for this requisition.
+              {triageResult && (
+                <div className="space-y-4" aria-label="Screening results">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-[#E5E7EB] pt-5">
+                    <div>
+                      <h3 className="text-lg font-bold text-[#18191C]">Screening Results</h3>
+                      <p className="mt-1 text-sm text-[#474D6A]">{triageResult.job_title}</p>
+                      <p className="text-xs text-[#5E6670]">{triageResult.total_applicants} applications reviewed</p>
+                    </div>
+                    <p className="rounded bg-[#E7F0FA] px-2.5 py-1 text-xs font-semibold text-[#0A65CC]">{screeningResultLabel(triageResult.scoring_version)}</p>
+                  </div>
+                  {[
+                    { label: "Experience review", status: triageResult.semantic_status },
+                    { label: "Detailed assessment", status: triageResult.rubric_status },
+                  ].filter((stage) => stage.status && stage.status !== "not_requested" && stage.status !== "completed").map((stage) => (
+                    <p key={stage.label} role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <strong>{stage.label} not completed:</strong> {STAGE_STATUS[stage.status] || "Evaluation unavailable."} Only completed assessments contribute to the results.
                     </p>
+                  ))}
+                  <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                    {TRIAGE_BUCKETS.map((bucket) => (
+                      <button key={bucket.key} type="button" aria-pressed={triageBucket === bucket.key}
+                        onClick={() => { setTriageBucket(bucket.key); setTriageSearch(""); }}
+                        className={`rounded-lg border p-3 text-left transition ${triageBucket === bucket.key ? "border-[#0A65CC] bg-[#F0F6FF] ring-1 ring-[#0A65CC]" : "border-[#E5E7EB] hover:bg-[#F8FAFC]"}`}>
+                        <span className={`block text-xs font-semibold ${bucket.style}`}>{bucket.label}</span>
+                        <span className="mt-1 block text-2xl font-bold tabular-nums text-[#18191C]">{triageResult.counts[bucket.key]}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#5E6670]">
+                    Candidates are grouped by the completed overall match score and eligibility checks. Both scores describe documented job relevance, not hiring probability. All groups remain accessible.
+                  </p>
+                  <label className="block max-w-sm space-y-1">
+                    <span className="text-xs font-semibold text-[#18191C]">Search this category</span>
+                    <input type="search" value={triageSearch} onChange={(e) => setTriageSearch(e.target.value)}
+                      placeholder="Candidate name"
+                      className="w-full rounded-[4px] border border-[#D1D5DB] px-3 py-2 text-sm outline-none focus:border-[#0A65CC]" />
+                  </label>
+                  {visibleTriageCandidates.length === 0 ? (
+                    <div className="rounded-lg border border-[#E5E7EB] p-8 text-center text-sm text-[#5E6670]">
+                      {triageSearch.trim() ? "No candidates match your search." : "No applicants in this category."}
+                    </div>
                   ) : (
-                    <table className="w-full min-w-[640px] text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#E5E7EB] text-[11px] font-semibold text-[#18191C]">
-                          <th className="px-4 py-3">Candidate</th>
-                          <th className="px-4 py-3">ATS Match</th>
-                          <th className="px-4 py-3">Eligibility</th>
-                          <th className="px-4 py-3">Matched</th>
-                          <th className="px-4 py-3">Missing</th>
-                          <th className="px-4 py-3">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5E7EB]">
-                        {shortlistResult.candidates.map((c) => (
-                          <tr key={c.application_id} className="hover:bg-[#F8FAFC]">
-                            <td className="px-4 py-3">
-                              <p className="font-semibold text-[#18191C]">{c.candidate_name}</p>
-                              <p className="text-[11px] text-[#767F8C]">{c.candidate_email}</p>
-                            </td>
-                            <td className="px-4 py-3 font-mono font-bold text-[#0A65CC]">{c.ats_score}/100</td>
-                            <td className="px-4 py-3">
-                              <span className={`rounded-[4px] px-2 py-0.5 text-[10px] font-bold uppercase ${c.eligibility_passed ? "bg-[#E7F0FA] text-[#0A65CC]" : "bg-rose-50 text-rose-700"}`}>
-                                {c.eligibility_passed ? "Eligible" : "Check"}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-wrap gap-1">
-                                {c.matched_keywords.length === 0 ? "—" : c.matched_keywords.slice(0, 5).map((kw) => (
-                                  <span key={kw} className="rounded bg-[#E7F0FA] px-1.5 py-0.5 text-[10px] font-medium text-[#0A65CC]">{kw}</span>
+                    <div className="divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB]">
+                      {visibleTriageCandidates.map((candidate) => (
+                        <article key={candidate.application_id} className="space-y-3 p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <h4 className="text-sm font-bold text-[#18191C]">{candidate.candidate_name}</h4>
+                              <p className="mt-1 text-xs text-[#5E6670]">Application stage: {candidate.application_status.replace(/_/g, " ")}</p>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+                              <p className="text-xs font-semibold text-[#475569]">ATS match score</p>
+                              <p className="mt-1 text-2xl font-bold tabular-nums text-[#18191C]">{formatScreeningScore(candidate.deterministic_score)}</p>
+                              {candidate.deterministic_score != null && (
+                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#E5E7EB]" role="progressbar" aria-label="ATS match score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={candidate.deterministic_score}>
+                                  <div className="h-full rounded-full bg-[#64748B]" style={{ width: `${Math.max(0, Math.min(100, candidate.deterministic_score))}%` }} />
+                                </div>
+                              )}
+                              <p className="mt-2 text-xs text-[#5E6670]">Skills and keyword coverage</p>
+                            </div>
+                            <div className="rounded-lg border border-[#C9DDF7] bg-[#F0F6FF] p-4">
+                              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#0A65CC]"><Sparkles className="h-3.5 w-3.5" /> AI match score {candidate.scoring_mode === "hybrid_lexical_semantic" ? "(partial)" : ""}</p>
+                              <p className="mt-1 text-2xl font-bold tabular-nums text-[#0A65CC]">
+                                {candidate.score == null ? "Not scored" : candidate.scoring_mode === "deterministic" ? "Unavailable" : formatScreeningScore(candidate.score)}
+                              </p>
+                              {candidate.score != null && candidate.scoring_mode !== "deterministic" && (
+                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#DCE8F9]" role="progressbar" aria-label="AI match score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={candidate.score}>
+                                  <div className="h-full rounded-full bg-[#0A65CC]" style={{ width: `${Math.max(0, Math.min(100, candidate.score))}%` }} />
+                                </div>
+                              )}
+                              <p className="mt-2 text-xs text-[#475569]">
+                                {candidate.scoring_mode === "full_hybrid" ? "Skills, experience and detailed assessment" : candidate.scoring_mode === "hybrid_lexical_semantic" ? "Skills and experience relevance; detailed assessment incomplete" : "No completed AI score"}
+                              </p>
+                            </div>
+                          </div>
+                          {candidate.eligibility_status !== "pass" && candidate.score !== null && (
+                            <p className="rounded-md bg-amber-50 p-2.5 text-xs font-medium text-amber-900">
+                              {candidate.eligibility_status === "fail" ? "A job eligibility requirement was not met." : "Some eligibility information needs manual review."}
+                            </p>
+                          )}
+                          {candidate.score === null ? (
+                            <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800">
+                              {candidate.score_status === "requirements_missing" ? "Job requirements need review before this resume can be scored." : candidate.document_validation.message}
+                            </p>
+                          ) : (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div>
+                                <p className="mb-1 text-xs font-semibold text-[#18191C]">Skills found in resume</p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {candidate.matched_keywords.length ? candidate.matched_keywords.map((skill) => (
+                                    <span key={skill} className="rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">{skill}</span>
+                                  )) : <span className="text-xs text-[#5E6670]">None evidenced</span>}
+                                </div>
+                              </div>
+                              <div>
+                                <p className="mb-1 text-xs font-semibold text-[#18191C]">Required skills not found in resume</p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {candidate.missing_keywords.length ? candidate.missing_keywords.map((skill) => (
+                                    <span key={skill} className="rounded bg-[#F1F2F4] px-2 py-1 text-[11px] text-[#475569]">{skill}</span>
+                                  )) : <span className="text-xs text-[#5E6670]">No listed matching gaps</span>}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                          <details className="rounded-md border border-[#E5E7EB] p-3">
+                            <summary className="cursor-pointer text-xs font-semibold text-[#0A65CC]">ATS score explanation and eligibility</summary>
+                            <div className="mt-3 space-y-3">
+                              <p className="text-xs font-semibold text-[#18191C]">
+                                Eligibility: {candidate.score === null ? "Review required" : candidate.eligibility_status === "pass" ? "Passed configured checks" : candidate.eligibility_status === "fail" ? "A configured check failed" : "Unknown – manual review"}
+                              </p>
+                              <ul className="list-disc space-y-1 pl-4 text-xs text-[#5E6670]">
+                                {candidate.eligibility_reasons.map((reason, i) => <li key={i}>{reason}</li>)}
+                              </ul>
+                              {candidate.score !== null && (
+                                <p className="text-xs text-[#5E6670]">Required skills: {candidate.breakdown.required_skill_match == null ? "Not assessed" : `${candidate.breakdown.required_skill_match}%`} · Job terms: {candidate.breakdown.job_keyword_coverage == null ? "Not assessed" : `${candidate.breakdown.job_keyword_coverage}%`}</p>
+                              )}
+                              {Object.entries(candidate.evidence).map(([skill, lines]) => (
+                                <div key={skill} className="space-y-1">
+                                  <p className="text-xs font-semibold text-[#18191C]">{skill}</p>
+                                  {lines.map((line, index) => <blockquote key={index} className="break-words border-l-2 border-[#CEE0F5] pl-3 text-xs leading-relaxed text-[#475569]">{line}</blockquote>)}
+                                </div>
+                              ))}
+                              {Object.keys(candidate.evidence).length === 0 && <p className="text-xs text-[#5E6670]">No matching resume evidence available.</p>}
+                            </div>
+                          </details>
+                          {candidate.rubric_score != null && (
+                            <section className="rounded-lg border border-[#C9DDF7] p-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h5 className="text-sm font-semibold text-[#18191C]">AI score explanation</h5>
+                                <span className="text-xs font-semibold text-[#0A65CC]">Detailed assessment: {candidate.rubric_score}/100</span>
+                              </div>
+                              <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+                                The AI match combines the ATS score ({formatScreeningScore(candidate.deterministic_score)}), experience relevance ({formatScreeningScore(candidate.semantic_score)}) and detailed assessment ({formatScreeningScore(candidate.rubric_score)}).
+                              </p>
+                              <p className="mt-1 text-xs leading-relaxed text-[#5E6670]">These explanations interpret the AI ratings and show the supporting resume excerpts. A lower rating describes limited documented evidence, not a lack of ability.</p>
+                              <div className="mt-3 space-y-3">
+                                {Object.entries(candidate.rubric_criteria || {}).map(([key, criterion]) => (
+                                  <div key={key} className="space-y-1 rounded-md bg-[#F8FAFC] p-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <p className="text-xs font-semibold text-[#18191C]">{RUBRIC_LABELS[key] || key.replace(/_/g, " ")}</p>
+                                      <p className="text-xs font-bold tabular-nums text-[#18191C]">{criterion.rating}/4</p>
+                                    </div>
+                                    <p className="text-xs leading-relaxed text-[#475569]">{explainRubricRating(key, criterion.rating)}</p>
+                                    {criterion.evidence.map((line, index) => (
+                                      <blockquote key={index} className="break-words border-l-2 border-[#CEE0F5] pl-3 text-xs leading-relaxed text-[#475569]">{line}</blockquote>
+                                    ))}
+                                    {!criterion.evidence.length && <p className="text-xs text-[#5E6670]">No supporting excerpt identified.</p>}
+                                  </div>
                                 ))}
                               </div>
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-wrap gap-1">
-                                {c.missing_keywords.length === 0 ? "None" : c.missing_keywords.slice(0, 4).map((kw) => (
-                                  <span key={kw} className="rounded bg-[#F1F2F4] px-1.5 py-0.5 text-[10px] font-medium text-[#5E6670]">{kw}</span>
+                            </section>
+                          )}
+                          {candidate.score !== null && (
+                            <details className="rounded-md border border-[#E5E7EB] p-3">
+                              <summary className="cursor-pointer text-xs font-semibold text-[#474D6A]">How the scores are calculated</summary>
+                              <p className="mt-2 text-xs leading-relaxed text-[#5E6670]">
+                                {candidate.scoring_mode === "full_hybrid"
+                                  ? "The AI match score uses 40% ATS match, 25% experience relevance and 35% detailed AI assessment. It can be higher or lower than the ATS score."
+                                  : candidate.scoring_mode === "hybrid_lexical_semantic"
+                                  ? "Partial AI match combines ATS and experience relevance in a 40:25 ratio. The detailed assessment did not complete."
+                                  : "Only the ATS match is available; no AI score has been calculated."}
+                              </p>
+                              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                {[
+                                  { label: "ATS match", value: candidate.deterministic_score },
+                                  { label: "Experience relevance", value: candidate.semantic_score },
+                                  { label: "Detailed AI assessment", value: candidate.rubric_score },
+                                ].map((component) => (
+                                  <div key={component.label} className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] p-2.5">
+                                    <p className="text-xs text-[#5E6670]">{component.label}</p>
+                                    <p className="mt-1 text-sm font-bold tabular-nums text-[#18191C]">{component.value == null ? "Not assessed" : `${component.value}/100`}</p>
+                                  </div>
                                 ))}
                               </div>
-                            </td>
-                            <td className="px-4 py-3 uppercase text-[10px] font-bold text-[#474D6A]">{c.status.replace("_", " ")}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                            </details>
+                          )}
+                          <button type="button" disabled={candidate.resume_source === "missing"}
+                            onClick={() => void downloadCandidateResume(candidate.application_id, candidate.candidate_name)}
+                            className="inline-flex items-center gap-1.5 rounded border border-[#D1D5DB] px-3 py-2 text-xs font-semibold text-[#0A65CC] hover:bg-[#E7F0FA] disabled:opacity-50">
+                            <Download className="h-3.5 w-3.5" /> Review resume
+                          </button>
+                        </article>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}
@@ -1498,9 +1699,9 @@ export default function RecruiterHubPage({ routeTab = "overview" }: { routeTab?:
           </div>
 
           <div className="flex items-center justify-between text-xs text-[#767F8C]">
-            <span>Need automated ATS keyword ranking?</span>
+            <span>Review applicant match evidence?</span>
             <Link href="/recruiter/screening" className="font-semibold text-[#0A65CC] hover:underline">
-              Open AI Talent Screening →
+              Open Smart Screening →
             </Link>
           </div>
         </div>

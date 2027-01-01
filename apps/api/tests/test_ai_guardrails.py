@@ -74,7 +74,23 @@ def test_prompt_injection_cannot_bypass_human_approval_gate():
         )
         assert signup.status_code == 201
         headers = _auth(signup.json()["access_token"])
-        client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": signup.json()["development_code"]})
+        verified = client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": signup.json()["development_code"]})
+        assert verified.status_code == 200, verified.text
+        # Valid source material isolates the approval/injection guard from
+        # resume validation; the attempted fabrication must still fail.
+        upload = client.post(
+            "/api/v1/resumes/upload",
+            headers=headers,
+            files={"file": (
+                "guardrail-fixture.txt",
+                b"SUMMARY\nComputer science student building AI workflows.\n"
+                b"SKILLS\nPython, FastAPI, Machine Learning, SQL\n"
+                b"PROJECTS\nBuilt a small machine learning classification project.",
+                "text/plain",
+            )},
+            data={"set_default": "true"},
+        )
+        assert upload.status_code == 201, upload.text
 
         apps_before = client.get("/api/v1/applications", headers=headers).json()
         assert len(apps_before) == 0

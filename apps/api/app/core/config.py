@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = ""
     gemini_embedding_model: str = ""
+    resume_semantic_enabled: bool = False
+    resume_llm_enabled: bool = False
     groq_api_key: str = ""
     groq_model: str = ""
     cohere_api_key: str = ""

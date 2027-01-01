@@ -19,7 +19,8 @@ def _login(client: TestClient, email: str, password: str = "Demo@12345") -> dict
 def test_ai_endpoints_require_auth():
     with TestClient(app) as anon:
         assert anon.get("/api/v1/ai/conversations").status_code in (401, 403)
-        assert anon.post("/api/v1/ai/chat", json={"message": "hi"}).status_code in (401, 403)
+        # Retired generation is unavailable even before authentication.
+        assert anon.post("/api/v1/ai/chat", json={"message": "hi"}).status_code == 410
         assert anon.get("/api/v1/ai/usage").status_code in (401, 403)
 
 

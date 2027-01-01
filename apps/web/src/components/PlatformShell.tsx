@@ -140,11 +140,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       label: "Community",
       href: "/community",
     },
-    {
-      label: "MHAstry AI",
-      href: "/ai",
-      locked: true,
-    },
   ];
 
   const activeNavGroups = studentNavGroups;
@@ -752,7 +747,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                       Portals &amp; AI
                     </p>
                     <ul className="mt-4 space-y-2.5 text-xs font-medium text-blue-100/80">
-                      <li><Link href="/ai" className="transition hover:text-white">MHAstry AI</Link></li>
                       <li><Link href="/ai/resumes" className="transition hover:text-white">Resume Studio</Link></li>
                       <li><Link href="/ai/cover-letters" className="transition hover:text-white">Cover Letters</Link></li>
                       <li><Link href="/dashboard" className="transition hover:text-white">Candidate Hub</Link></li>

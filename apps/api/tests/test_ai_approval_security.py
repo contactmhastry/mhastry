@@ -42,7 +42,24 @@ def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _signup_verified_student(client: TestClient, tag: str) -> tuple[str, dict[str, str]]:
+def _upload_valid_resume(client: TestClient, headers: dict[str, str]) -> None:
+    # Resume tailoring intentionally requires a real, readable resume now.
+    upload = client.post(
+        "/api/v1/resumes/upload",
+        headers=headers,
+        files={"file": (
+            "security-fixture.txt",
+            b"SUMMARY\nBackend developer building APIs.\n"
+            b"SKILLS\nPython, FastAPI, PostgreSQL, SQL\n"
+            b"PROJECTS\nBuilt a backend inventory API.",
+            "text/plain",
+        )},
+        data={"title": "Security test resume", "set_default": "true"},
+    )
+    assert upload.status_code == 201, upload.text
+
+
+def _signup_verified_student(client: TestClient, tag: str, *, upload_resume: bool = True) -> tuple[str, dict[str, str]]:
     email = f"sec-{tag}-{uuid.uuid4().hex[:6]}@mastry-test.example"
     resp = client.post(
         "/api/v1/auth/signup",
@@ -59,6 +76,8 @@ def _signup_verified_student(client: TestClient, tag: str) -> tuple[str, dict[st
     headers = _auth(data["access_token"])
     ver = client.post("/api/v1/auth/otp/verify", headers=headers, json={"code": data["development_code"]})
     assert ver.status_code == 200, ver.text
+    if upload_resume:
+        _upload_valid_resume(client, headers)
     return data["user"]["id"], headers
 
 
@@ -90,8 +109,18 @@ def _create_verified_job(suffix: str, *, status: str = "published", verification
 
 def test_auto_apply_prepares_only_and_never_submits_with_client_boolean():
     with TestClient(app) as client:
-        uid, headers = _signup_verified_student(client, "prep")
+        uid, headers = _signup_verified_student(client, "prep", upload_resume=False)
         job_id = _create_verified_job("prep")
+
+        # A missing resume cannot be bypassed with a client consent boolean.
+        without_resume = client.post(
+            "/api/v1/agent/auto-apply",
+            headers=headers,
+            json={"job_id": job_id, "consented": True},
+        )
+        assert without_resume.status_code == 422, without_resume.text
+        assert client.get("/api/v1/applications", headers=headers).json() == []
+        _upload_valid_resume(client, headers)
 
         resp = client.post(
             "/api/v1/agent/auto-apply",

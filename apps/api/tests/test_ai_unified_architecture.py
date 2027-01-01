@@ -291,22 +291,25 @@ def test_conversation_search_pagination_edit_cancel_and_idempotency():
         assert ed.status_code == 200
         assert ed.json()["parent_message_id"] == msg_id
 
-        # Idempotent replay on /ai/chat returns original response without calling Gemini
+        # A historical request ID must not revive the retired chatbot.
         replay = client.post(
             "/api/v1/ai/chat",
             headers=headers,
             json={"conversation_id": conv_id, "message": "Retry", "request_id": "idem-123"},
         )
-        assert replay.status_code == 200
-        assert replay.json()["replayed"] is True
-        assert replay.json()["message"]["content"] == "Because the list is empty."
+        assert replay.status_code == 410, replay.text
 
-        # Backend cancel endpoint signals active cancellation event
+        # Retired HTTP cancellation must not affect the provider registry.
+        # Retain direct coverage of the internal cancellation primitive.
         cancellation_registry.register("req-live-cancel")
-        c_res = client.post("/api/v1/ai/chat/cancel", headers=headers, json={"request_id": "req-live-cancel"})
-        assert c_res.status_code == 200
-        assert c_res.json()["cancelled"] is True
-        cancellation_registry.release("req-live-cancel")
+        try:
+            c_res = client.post("/api/v1/ai/chat/cancel", headers=headers, json={"request_id": "req-live-cancel"})
+            assert c_res.status_code == 410, c_res.text
+            assert cancellation_registry.is_cancelled("req-live-cancel") is False
+            assert cancellation_registry.cancel("req-live-cancel") is True
+            assert cancellation_registry.is_cancelled("req-live-cancel") is True
+        finally:
+            cancellation_registry.release("req-live-cancel")
 
         # Rolling summarization compacts long history
         with SessionLocal() as db:

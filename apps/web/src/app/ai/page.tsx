@@ -1,7 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import UnifiedAiPage from "@/components/AiWorkspacePage";
-
-export default function AiChatRoutePage() {
-  return <UnifiedAiPage routeTab="chat" />;
+export default function AiPage() {
+  redirect("/dashboard");
 }

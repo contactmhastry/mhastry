@@ -177,13 +177,13 @@ def test_unverified_job_cannot_be_saved_and_resume_upload_honors_default_flag():
             "/api/v1/resumes/upload",
             headers=headers,
             data={"title": "First CV", "set_default": "true"},
-            files={"file": ("first.txt", b"Python FastAPI SQL", "text/plain")},
+            files={"file": ("first.txt", b"SUMMARY\nBackend developer building APIs.\nSKILLS\nPython, FastAPI, SQL\nPROJECTS\nBuilt an inventory API.", "text/plain")},
         )
         r2 = client.post(
             "/api/v1/resumes/upload",
             headers=headers,
             data={"title": "Second CV", "set_default": "true"},
-            files={"file": ("second.txt", b"React TypeScript Next.js", "text/plain")},
+            files={"file": ("second.txt", b"SUMMARY\nFrontend developer building websites.\nSKILLS\nReact, TypeScript, Next.js\nPROJECTS\nBuilt a dashboard interface.", "text/plain")},
         )
         assert r1.status_code == 201 and r2.status_code == 201
         assert r2.json()["title"] == "Second CV"
